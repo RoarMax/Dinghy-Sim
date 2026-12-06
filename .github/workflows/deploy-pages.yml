@@ -1,4 +1,4 @@
-# Single-Handed Racing Dinghy Sim — GitHub Pages Auto-Deploy  Workflow
+# Single-Handed Racing Dinghy Sim — GitHub Pages  Auto-Deploy  Workflow
 # Author: Ruaidhrí Maxwell
 # First coding project note: Whenever code is pushed to `main` (or triggered manually),
 # GitHub Actions builds the Vite bundle into `dist/` and publishes it to GitHub Pages for free.
