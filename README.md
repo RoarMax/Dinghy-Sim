@@ -87,59 +87,6 @@ npm run lint
 npm run build
 ```
 
-### Deploy to GitHub Pages (Free)
-
-This repository includes a GitHub Actions workflow (`.github/workflows/deploy-pages.yml`) that automatically builds and deploys the app to GitHub Pages whenever you push to `main`:
-
-1. Push this repository to a **public** GitHub repository (GitHub Pages is free for public repos).
-2. In your repository on GitHub, open **Settings → Pages**.
-3. Under **Build and deployment → Source**, select **GitHub Actions**.
-4. Push a commit to `main` (or run the workflow manually from the **Actions** tab). Your live site will appear at `https://<your-username>.github.io/<repo-name>/`.
-
-*(Optional)* If you deploy manually to any custom subpath on another static host, you can override the Vite base path with `VITE_BASE_PATH=/your-subpath/ npm run build` and upload the generated `dist/` folder.
-
----
-
-## Project Structure
-
-```text
-single-handed-racing-dinghy-sim/
-├── .github/
-│   └── workflows/
-│       └── deploy-pages.yml    # GitHub Actions workflow for GitHub Pages
-├── index.html                  # Page title & OpenGraph metadata
-├── package.json                # Scripts and dependencies
-├── vite.config.ts              # Vite + Tailwind config with relative subpath support
-└── src/
-    ├── App.tsx                 # Root state, keyboard controls, camera & HUD wiring
-    ├── main.tsx                # React mount entry point
-    ├── index.css               # Tailwind CSS global styles & custom range sliders
-    ├── sim/
-    │   ├── dinghyTypes.ts      # Shared interfaces & 4.70 / 5.76 / 7.06 m² rig specs
-    │   ├── dinghyPhysics.ts    # Aerodynamics, hydrodynamics, wave surf, roll/yaw/pitch
-    │   ├── waveField.ts        # Multi-component directional coastal wave sampler
-    │   ├── fleetAi.ts          # Beginner / Intermediate / Expert AI tacking & trim logic
-    │   ├── tacticalCompass.ts  # Header/lift math, opposite tack angle & wind shift history
-    │   ├── dinghyPhysics.test.ts
-    │   └── tacticalCompass.test.ts
-    ├── scene/
-    │   ├── DinghySceneController.ts  # Three.js render loop, cameras, input sync
-    │   ├── dinghyBoatModel.ts        # 4.2m hull, bending mast, cambered sail, foils, wind vanes
-    │   ├── sailorModel.ts            # Articulated sailor rig with non-clipping hike kinematics
-    │   ├── oceanEnvironment.ts       # Water shader, buoys, 3D clouds, safety RIB, seagulls
-    │   └── textures.ts               # Procedural canvas sail emblem, deck grip & wake sprites
-    ├── components/
-    │   ├── TitleScreen.tsx           # Launch screen, rig/sailor/wave setup & legal disclaimer
-    │   ├── SailingHud.tsx            # Speed/VMG/Heel card, fleet standings & trim dock
-    │   ├── TacticalCompass.tsx       # Compass tape, header/lift bar & shift sparkline
-    │   ├── WindRoseDial.tsx          # Compact rotating wind & heading dial
-    │   ├── PauseModal.tsx            # Mid-sail pause overlay
-    │   └── RaceFinishModal.tsx       # Olympic/Fleet podium & race timing summary
-    └── audio/
-        └── sailingAudio.ts           # Procedural Web Audio ocean & breeze synthesizer
-```
-
----
 
 ## Legal Disclaimer
 
