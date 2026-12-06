@@ -1,6 +1,6 @@
 /**
  * @file waveField.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * I duplicated the exact same 3 sine/cosine wave formulas in both TypeScript here and in my

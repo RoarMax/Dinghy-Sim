@@ -1,6 +1,6 @@
 /**
  * @file RaceFinishModal.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Displays final Olympic Triangle times and full 6-boat fleet standings after rounding the final leeward mark!

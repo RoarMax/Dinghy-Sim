@@ -1,6 +1,6 @@
 /**
  * @file dinghyBoatModel.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Building a 4.2m racing dinghy from scratch taught me triangle winding order (counter-clockwise

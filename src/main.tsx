@@ -1,9 +1,9 @@
 /**
  * @file main.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
- * React entry point for Olympic Dinghy Sim — mounts our App component into #root!
+ * React entry point for Single-Handed Racing Dinghy Sim — mounts our App component into #root!
  */
 
 import { createRoot } from 'react-dom/client';

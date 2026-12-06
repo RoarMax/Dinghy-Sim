@@ -1,9 +1,9 @@
 /**
  * @file vite.config.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
- * First coding project note: Uses VITE_BASE_PATH or relative './' so builds work cleanly
- * on custom subpaths like https://thincsus.com/ilcasailsim/
+ * First coding project note: Uses VITE_BASE_PATH or relative './' so production builds
+ * work cleanly on GitHub Pages and any custom subpath host.
  */
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';

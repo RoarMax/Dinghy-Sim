@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * @file App.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * This root component glues React HUD overlays together with mutable `useRef` state

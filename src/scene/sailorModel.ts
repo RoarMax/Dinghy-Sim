@@ -1,6 +1,6 @@
 /**
  * @file sailorModel.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * My early sailor character had knees clipping straight through the fiberglass deck!

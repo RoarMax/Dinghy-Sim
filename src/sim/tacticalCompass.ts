@@ -1,6 +1,6 @@
 /**
  * @file tacticalCompass.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Sailing race strategy boils down to "sail the lifted tack, tack on headers".

@@ -1,6 +1,6 @@
 /**
  * @file fleetAi.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Instead of cheating by moving opponent boats along fake spline paths, every AI boat here

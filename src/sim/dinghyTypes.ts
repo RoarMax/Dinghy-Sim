@@ -1,6 +1,6 @@
 /**
  * @file dinghyTypes.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * I put all the TypeScript interfaces and boat measurements in this one types file

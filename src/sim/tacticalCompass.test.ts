@@ -1,6 +1,6 @@
 /**
  * @file tacticalCompass.test.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Testing 0°/360° compass wraparound saved me from weird jumps when sailing due North!

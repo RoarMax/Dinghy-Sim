@@ -1,6 +1,6 @@
 /**
  * @file TacticalCompass.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Modeled after real regatta mast compasses! Using `useMemo` keeps the sliding compass tape

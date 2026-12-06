@@ -1,6 +1,6 @@
 /**
  * @file dinghyPhysics.test.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Writing unit tests for my sailing physics caught the huge sign bug where the boat went

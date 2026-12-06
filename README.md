@@ -1,11 +1,11 @@
-# Olympic Dinghy Sim
+# Single-Handed Racing Dinghy Sim
 
-**Author:** Dónal Ruaidhrí Maxwell
+**Author:** Ruaidhrí Maxwell
 
 > **First Coding Project Note:**  
 > Welcome to my first real 3D web game & sailing physics simulator! Every module in this repo includes inline notes explaining what each piece does—from turning wind angles into sail lift and drag, to animating ocean waves, flexing the mast, and hiking the sailor off the gunwale without letting feet clip through the hull.
 
-**Olympic Dinghy Sim** is a standalone 3D Three.js racing simulator for a 4.2-meter single-handed Olympic racing dinghy, built with React, TypeScript, Tailwind CSS, and Three.js.
+**Single-Handed Racing Dinghy Sim** is a standalone 3D Three.js racing simulator for a 4.2-meter single-handed Olympic racing dinghy, built with React, TypeScript, Tailwind CSS, and Three.js.
 
 ---
 
@@ -103,7 +103,7 @@ This repository includes a GitHub Actions workflow (`.github/workflows/deploy-pa
 ## Project Structure
 
 ```text
-olympic-dinghy-sim/
+single-handed-racing-dinghy-sim/
 ├── .github/
 │   └── workflows/
 │       └── deploy-pages.yml    # GitHub Actions workflow for GitHub Pages

@@ -1,6 +1,6 @@
 /**
  * @file SailingHud.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * On a real racing dinghy you want open water right in front of your bow!

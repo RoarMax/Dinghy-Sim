@@ -1,6 +1,6 @@
 /**
  * @file TitleScreen.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * I kept the start overlay pinned to the left third over a calm dark gradient scrim so
@@ -79,11 +79,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
             <path d="M 12 45 Q 28 49 45 44" fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinecap="round" />
           </svg>
           <div>
-            <h1 className="font-display text-4xl md:text-[42px] font-bold tracking-tight text-white leading-none hud-text-shadow">
-              OLYMPIC DINGHY SIM
+            <h1 className="font-display text-[26px] md:text-[29px] font-bold tracking-tight text-white leading-[1.02] hud-text-shadow">
+              SINGLE-HANDED RACING DINGHY SIM
             </h1>
             <p className="text-xs text-sky-200/85 mt-1">
-              By <span className="text-amber-300 font-semibold">Dónal Ruaidhrí Maxwell</span> · 4.2m Single-Handed Sim
+              By <span className="text-amber-300 font-semibold">Ruaidhrí Maxwell</span> · 4.2m Single-Handed Sailing Simulator
             </p>
           </div>
         </div>

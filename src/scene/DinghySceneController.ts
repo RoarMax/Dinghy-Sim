@@ -1,6 +1,6 @@
 /**
  * @file DinghySceneController.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * I kept Three.js completely separated from React inside this single controller class so

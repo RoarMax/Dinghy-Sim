@@ -1,6 +1,6 @@
 /**
  * @file oceanEnvironment.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * I rebuilt the regatta bay to capture a moody local Irish Sea coast vibe!

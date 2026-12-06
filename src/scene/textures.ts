@@ -1,6 +1,6 @@
 /**
  * @file textures.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Drawing textures onto a hidden HTML5 <canvas> and wrapping it onto a Three.js mesh
@@ -80,7 +80,7 @@ export function createSailTexture(
   const accentColor =
     accentOverride ?? (rigClass === 'RIG470' ? '#0284c7' : rigClass === 'RIG576' ? '#d97706' : '#dc2626');
 
-  // Original Olympic Dinghy Sim Nautical Pennant & Compass Ring Emblem (100% trademark-safe)
+  // Original Single-Handed Racing Dinghy Sim Nautical Pennant & Compass Ring Emblem (100% trademark-safe)
   const cx = 315;
   const cy = 342;
   ctx.save();

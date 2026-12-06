@@ -1,6 +1,6 @@
 /**
  * @file WindRoseDial.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * A simple SVG dial showing true wind, apparent wind, no-go zone, and boom swing all relative to the bow!

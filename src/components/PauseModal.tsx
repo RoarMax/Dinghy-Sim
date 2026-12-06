@@ -1,6 +1,6 @@
 /**
  * @file PauseModal.tsx
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Shows a quick summary of top speed, marks rounded, and a keyboard cheat-sheet whenever [P] or [Esc] is pressed.

@@ -1,9 +1,9 @@
 /**
  * @file dinghyPhysics.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
- * This is the core sailing physics engine for Olympic Dinghy Sim!
+ * This is the core sailing physics engine for Single-Handed Racing Dinghy Sim!
  * Earlier I had a sneaky minus-sign bug on `effectiveBoomFromAft` that made the sail think
  * it was stalled even when sheeted in cleanly (sending the boat backwards!). Fixing that sign
  * plus adding strong transom reverse braking and smoother roll damping makes tacking, beating,

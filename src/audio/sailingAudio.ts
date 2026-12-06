@@ -1,6 +1,6 @@
 /**
  * @file sailingAudio.ts
- * @author Dónal Ruaidhrí Maxwell
+ * @author Ruaidhrí Maxwell
  *
  * First coding project note:
  * Instead of shipping big MP3 audio files, I learned how to use the browser's built-in
