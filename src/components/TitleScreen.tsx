@@ -316,7 +316,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
 
       {/* Bottom Safe-Margin Flat Control Hint */}
       <div className="relative z-10 text-xs text-slate-200/90 font-mono-num hud-text-shadow truncate">
-        A/D Rudder · W/S Mainsheet · Q/E Vang · Z/X Downhaul · C/V Outhaul · R/F Board · I/J/K/L Body Hike · Space Center · B Camera
+        A/D or ←/→ Rudder · W/S Mainsheet (CE/CLR steer) · Q/E Vang · Z/X Downhaul · C/V Outhaul · R/F Board · I/J/K/L Body Hike · Space Center · B Camera
       </div>
     </div>
   );

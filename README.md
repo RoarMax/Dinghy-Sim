@@ -28,11 +28,11 @@
 - **Tactical Compass & Mast Wind Indicators:**
   - Live **Tactical Compass HUD** tracking Heading, TWA, AWA, Opposite Tack target, Header/Lift shift bar relative to mean or custom zeroed reference (`Zero Ref`), and wind-shift sparkline.
   - Masthead fly wind indicator plus lower-mast vane forward of the boom, and wool telltales on the sail.
-- **Five Camera Modes & Procedural Sailing Audio:**
-  - Cycle between **Chase**, **First-Person (Helm POV)**, **Helm Quarter**, **Tactical Overhead**, and **Free Orbit** views.
+- **Six Camera Modes & Procedural Sailing Audio:**
+  - Cycle between **Chase**, **First-Person (Helm POV)**, **Helm Quarter**, **Tactical Overhead**, **Free Orbit**, and **Safety RIB** views.
   - Synthesized Web Audio wind, hull-water rushing, planing hiss, wave slap, and luffing flutter (with mute toggle).
 - **Coastal Regatta Atmosphere:**
-  - Custom animated ocean shader, drifting 3D cumulus clouds, sun shadows, buoyed course marks, a patrolling safety RIB with blinking strobe and stern wake, and flapping coastal seagulls overhead.
+  - Moody Irish Sea coastal overcast sky shader, grey-teal ocean chop, granite shoreline seawall & offshore Martello tower island, buoyed course marks, a patrolling dirty-yellow Humber Assault safety RIB with its bearded safety helm driver, and flapping coastal seagulls overhead.
 
 ---
 
@@ -48,14 +48,14 @@
 | **Centreboard** | `R` / `F` | Board Down (`R`) / Board Up (`F`) — balances lateral resistance vs leeway |
 | **Body Trim / Hike** | `I` / `K` / `J` / `L` | Forward (`I`), Aft (`K`), Port (`J`), Starboard (`L`) |
 | **Center Sailor Weight** | `Space` | Returns sailor cleanly to cockpit center |
-| **Cycle Camera View** | `B` | Chase → 1st Person → Helm → Tactical → Orbit |
+| **Cycle Camera View** | `B` | Chase → 1st Person → Helm → Tactical → Orbit → Safety RIB |
 | **Toggle Trim Dock** | `H` | Collapse or expand bottom control dock |
 | **Toggle Tactical Compass** | `N` | Show or hide top tactical compass |
 | **Mute / Unmute Audio** | `M` | Toggle procedural wind & hull audio |
 | **Right Capsized Boat** | `T` | Recover cleanly after a capsize |
 | **Pause / Resume** | `Esc` or `P` | Open pause menu |
 
-*(All rig trim sliders and the 2D body-trim pad are also clickable/draggable directly in the HUD.)*
+*(The on-screen Rudder helm bar, all rig trim sliders, and the 2D body-trim pad are also clickable/draggable directly in the HUD.)*
 
 ---
 
@@ -87,6 +87,57 @@ npm run lint
 npm run build
 ```
 
+---
+
+## Release Notes
+
+- Fixed "Sail trim currently drives thrust only. Heading comes from the helm seat's view direction, and there is no centre-of-effort to centre-of-lateral-resistance yaw moment in the ship steering script, so sheeting in or out will not turn the boat. Tracked as a feature request: add a yaw torque term from trim and heel, blended into the existing turn rate, with a cap so it assists the helm rather than replacing it."
+- Added an interactive on-screen **Rudder** control (`A/D`, `←/→`, port/starboard steer buttons, draggable tiller bar) with a live **Weather / Lee Helm** CE-vs-CLR balance indicator in the bottom HUD dock.
+- Upgraded the safety boat to a weathered dirty-yellow Humber Assault-style RIB with twin inline jockey seats, black wear patches, and a custom safety helm driver, plus a **Safety RIB** camera view (`B`).
+
+---
+
+## Project Structure
+
+```text
+single-handed-racing-dinghy-sim/
+├── .github/
+│   └── workflows/
+│       └── deploy-pages.yml    # GitHub Actions workflow for GitHub Pages
+├── index.html                  # Page title & OpenGraph metadata
+├── package.json                # Scripts and dependencies
+├── vite.config.ts              # Vite + Tailwind config with relative subpath support
+└── src/
+    ├── App.tsx                 # Root state, keyboard controls, camera & HUD wiring
+    ├── main.tsx                # React mount entry point
+    ├── index.css               # Tailwind CSS global styles & custom range sliders
+    ├── sim/
+    │   ├── dinghyTypes.ts      # Shared interfaces & 4.70 / 5.76 / 7.06 m² rig specs
+    │   ├── dinghyPhysics.ts    # Aerodynamics, hydrodynamics, wave surf, roll/yaw/pitch
+    │   ├── waveField.ts        # Multi-component directional coastal wave sampler
+    │   ├── fleetAi.ts          # Beginner / Intermediate / Expert AI tacking & trim logic
+    │   ├── tacticalCompass.ts  # Header/lift math, opposite tack angle & wind shift history
+    │   ├── dinghyPhysics.test.ts
+    │   └── tacticalCompass.test.ts
+    ├── scene/
+    │   ├── DinghySceneController.ts  # Three.js render loop, cameras, input sync
+    │   ├── dinghyBoatModel.ts        # 4.2m hull, bending mast, cambered sail, foils, wind vanes
+    │   ├── sailorModel.ts            # Articulated sailor rig with non-clipping hike kinematics
+    │   ├── oceanEnvironment.ts       # Water shader, buoys, coastal shoreline & Martello tower, seagulls
+    │   ├── safetyRibModel.ts         # Dirty-yellow Humber Assault safety RIB & safety helm character
+    │   └── textures.ts               # Procedural canvas sail emblem, deck grip & wake sprites
+    ├── components/
+    │   ├── TitleScreen.tsx           # Launch screen, rig/sailor/wave setup & legal disclaimer
+    │   ├── SailingHud.tsx            # Speed/VMG/Heel card, fleet standings & trim dock
+    │   ├── TacticalCompass.tsx       # Compass tape, header/lift bar & shift sparkline
+    │   ├── WindRoseDial.tsx          # Compact rotating wind & heading dial
+    │   ├── PauseModal.tsx            # Mid-sail pause overlay
+    │   └── RaceFinishModal.tsx       # Olympic/Fleet podium & race timing summary
+    └── audio/
+        └── sailingAudio.ts           # Procedural Web Audio ocean & breeze synthesizer
+```
+
+---
 
 ## Legal Disclaimer
 

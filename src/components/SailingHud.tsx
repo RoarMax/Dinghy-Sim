@@ -51,6 +51,8 @@ interface SailingHudProps {
   onToggleAutoTrim: (key: keyof AutoTrimConfig) => void;
   onToggleAutoAll: () => void;
   onBodyChange: (lateral: number, foreAft: number) => void;
+  onSteerHold: (dir: 'left' | 'right', active: boolean) => void;
+  onRudderTargetChange: (target: number | null) => void;
 }
 
 const RIG_ORDER: DinghyRigClass[] = ['RIG470', 'RIG576', 'RIG706'];
@@ -71,6 +73,7 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   helm: 'Helm',
   tactical: 'Tactical',
   orbit: 'Orbit',
+  safetyRib: 'Safety RIB',
 };
 
 export const SailingHud: React.FC<SailingHudProps> = ({
@@ -99,14 +102,28 @@ export const SailingHud: React.FC<SailingHudProps> = ({
   onToggleAutoTrim,
   onToggleAutoAll,
   onBodyChange,
+  onSteerHold,
+  onRudderTargetChange,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
+  const rudderBarRef = useRef<HTMLDivElement | null>(null);
   const rigSpec = DINGHY_RIG_SPECS[setup.rigClass];
   const activeMark = COURSE_MARKS[state.activeMarkIndex];
 
   const heelDeg = Math.round(Math.abs((state.heelAngle * 180) / Math.PI));
   const heelSide = Math.abs(state.heelAngle) < 0.04 ? 'FLAT' : state.heelAngle > 0 ? 'STBD' : 'PORT';
   const heelWarn = heelDeg >= 24;
+
+  const rudderNorm = clamp(state.rudderAngle / 0.65, -1, 1);
+  const rudderDeg = Math.round((state.rudderAngle * 180) / Math.PI);
+  const helmBalanceLabel =
+    state.weatherHelm > 0.14 ? 'WTH ↑' : state.weatherHelm < -0.14 ? 'LEE ↓' : 'BAL';
+  const helmBalanceColor =
+    state.weatherHelm > 0.14
+      ? 'text-amber-300'
+      : state.weatherHelm < -0.14
+        ? 'text-sky-300'
+        : 'text-emerald-400';
 
   const updateBodyFromPointer = (clientX: number, clientY: number) => {
     const el = padRef.current;
@@ -115,6 +132,14 @@ export const SailingHud: React.FC<SailingHudProps> = ({
     const nx = clamp(((clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
     const ny = clamp(-(((clientY - rect.top) / rect.height) * 2 - 1), -1, 1);
     onBodyChange(nx, ny);
+  };
+
+  const updateRudderFromPointer = (clientX: number) => {
+    const el = rudderBarRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const nx = clamp(((clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+    onRudderTargetChange(nx);
   };
 
   return (
@@ -542,11 +567,11 @@ export const SailingHud: React.FC<SailingHudProps> = ({
         </div>
       )}
 
-      {/* BOTTOM-CENTER COLLAPSIBLE TRIM & BODY POSITION DOCK */}
+      {/* BOTTOM-CENTER COLLAPSIBLE HELM, TRIM & BODY POSITION DOCK */}
       <div
         className="absolute bottom-3 left-0 right-0 mx-auto flex flex-col items-center pointer-events-auto transition-transform duration-200"
         style={{
-          width: 'min(960px, 96vw)',
+          width: 'min(1120px, 97vw)',
           transform: dockCollapsed ? 'translateY(calc(100% - 28px))' : 'translateY(0)',
         }}
       >
@@ -559,10 +584,10 @@ export const SailingHud: React.FC<SailingHudProps> = ({
               onToggleDock();
             }}
             aria-expanded={!dockCollapsed}
-            aria-label={dockCollapsed ? 'Show trim controls' : 'Hide trim controls'}
+            aria-label={dockCollapsed ? 'Show helm and trim controls' : 'Hide helm and trim controls'}
             className="px-3 py-1 rounded-t-md bg-[#091624]/90 border border-b-0 border-sky-200/20 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer"
           >
-            {dockCollapsed ? '▲ Show Trim & Body [H]' : '▼ Hide Trim [H]'}
+            {dockCollapsed ? '▲ Show Helm, Trim & Body [H]' : '▼ Hide Helm & Trim [H]'}
           </button>
 
           {!dockCollapsed && (
@@ -588,8 +613,106 @@ export const SailingHud: React.FC<SailingHudProps> = ({
           )}
         </div>
 
-        <div className="w-full bg-[#091624]/90 border border-sky-200/20 rounded-lg px-4 py-3 shadow-xl flex flex-wrap md:flex-nowrap items-center justify-between gap-4">
-          <div className="flex-1 grid grid-cols-5 gap-3 min-w-[490px]">
+        <div className="w-full bg-[#091624]/90 border border-sky-200/20 rounded-lg px-3.5 py-2.5 shadow-xl flex flex-wrap lg:flex-nowrap items-center justify-between gap-3.5">
+          {/* RUDDER / HELM CONTROL & CE/CLR BALANCE */}
+          <div className="flex flex-col gap-1.5 w-[158px] shrink-0">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold text-slate-100 whitespace-nowrap">Rudder</span>
+              <span className="font-mono-num text-[10px] text-sky-300">A/D · ←/→</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Steer port"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onSteerHold('left', true);
+                }}
+                onPointerUp={() => onSteerHold('left', false)}
+                onPointerCancel={() => onSteerHold('left', false)}
+                onLostPointerCapture={() => onSteerHold('left', false)}
+                className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 active:bg-sky-500 active:text-slate-950 border border-sky-200/20 text-slate-200 text-xs font-bold flex items-center justify-center cursor-pointer select-none shrink-0"
+              >
+                ◀
+              </button>
+
+              <div
+                ref={rudderBarRef}
+                data-testid="rudder-bar"
+                role="slider"
+                aria-label="Rudder helm angle"
+                aria-valuemin={-37}
+                aria-valuemax={37}
+                aria-valuenow={rudderDeg}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  updateRudderFromPointer(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 1) updateRudderFromPointer(e.clientX);
+                }}
+                onPointerUp={() => onRudderTargetChange(null)}
+                onPointerCancel={() => onRudderTargetChange(null)}
+                onLostPointerCapture={() => onRudderTargetChange(null)}
+                className="relative flex-1 h-7 rounded bg-[#0e2236] border border-sky-300/25 cursor-ew-resize select-none overflow-hidden"
+                title="Drag to steer rudder (release to center for rudderless sail-trim & heel steering)"
+              >
+                {/* Center dead-ahead reference tick */}
+                <div className="absolute top-0 bottom-0 left-1/2 w-px bg-slate-500/60 pointer-events-none" />
+                {/* Active rudder deflection bar */}
+                <div
+                  className="absolute top-1.5 bottom-1.5 bg-sky-400/75 rounded-sm pointer-events-none"
+                  style={{
+                    left: rudderNorm >= 0 ? '50%' : `${(0.5 + rudderNorm * 0.5) * 100}%`,
+                    width: `${Math.abs(rudderNorm) * 50}%`,
+                  }}
+                />
+                {/* Thumb */}
+                <div
+                  className="absolute top-1 bottom-1 w-2 rounded-sm bg-amber-400 border border-slate-950 shadow pointer-events-none"
+                  style={{
+                    left: `${(0.5 + rudderNorm * 0.46) * 100}%`,
+                    transform: 'translateX(-50%)',
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Steer starboard"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onSteerHold('right', true);
+                }}
+                onPointerUp={() => onSteerHold('right', false)}
+                onPointerCancel={() => onSteerHold('right', false)}
+                onLostPointerCapture={() => onSteerHold('right', false)}
+                className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 active:bg-sky-500 active:text-slate-950 border border-sky-200/20 text-slate-200 text-xs font-bold flex items-center justify-center cursor-pointer select-none shrink-0"
+              >
+                ▶
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[10px] font-mono-num">
+              <span className="text-slate-300">
+                {rudderDeg === 0 ? '0° CTR' : `${Math.abs(rudderDeg)}° ${rudderDeg > 0 ? 'STBD' : 'PORT'}`}
+              </span>
+              <span
+                data-testid="hud-helm-balance"
+                className={`font-semibold ${helmBalanceColor}`}
+                title="Live CE vs CLR balance (Weather Helm heads UP, Lee Helm bears AWAY)"
+              >
+                {helmBalanceLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="hidden lg:block w-px h-16 bg-slate-700/70" />
+
+          <div className="flex-1 grid grid-cols-5 gap-2.5 min-w-[440px]">
             {(
               [
                 { key: 'mainsheet', label: 'Sheet', keys: 'W/S', min: 0, max: 1, accent: '#38bdf8', autoKey: null },

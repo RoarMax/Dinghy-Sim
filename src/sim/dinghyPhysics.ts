@@ -357,9 +357,12 @@ export function stepDinghyPhysics(
     const steerInput = (inputs.steerRight ? 1 : 0) - (inputs.steerLeft ? 1 : 0);
     if (steerInput !== 0) {
       state.rudderAngle = clamp(state.rudderAngle + steerInput * 1.55 * dt, -maxRudder, maxRudder);
+    } else if (inputs.rudderTarget !== null && inputs.rudderTarget !== undefined) {
+      const targetRad = clamp(inputs.rudderTarget, -1, 1) * maxRudder;
+      state.rudderAngle += (targetRad - state.rudderAngle) * Math.min(1, dt * 11);
     } else {
-      const centerTarget = clamp(-state.weatherHelm * 0.09, -0.11, 0.11);
-      state.rudderAngle += (centerTarget - state.rudderAngle) * Math.min(1, dt * 5.6);
+      // Return rudder cleanly to dead-center when hands-off so real CE/CLR sail-trim & heel steering shines
+      state.rudderAngle += (0 - state.rudderAngle) * Math.min(1, dt * 6.0);
     }
 
     const sheetRate = 0.62;
@@ -688,14 +691,46 @@ export function stepDinghyPhysics(
   state.pitchVel += pitchAccel * dt;
   state.pitchAngle = clamp(state.pitchAngle + state.pitchVel * dt, -0.26, 0.30);
 
-  // 12. Yaw Physics (Responsive Tacking + Balanced Weather Helm)
-  // Gate heel weather-helm when luffing so windward hiking during a roll-tack never fights the turn
-  const poweredFactor = clamp(1 - luffing * 0.85, 0.15, 1);
-  const heelWeatherTorque = -state.heelAngle * 0.48 * poweredFactor;
-  const clrShift = (centreboard - 0.78) * 0.22 + (sailDraftPos - 0.40) * 1.05;
-  const balanceWeatherTorque = -Math.sign(aeroSideForce || 1) * Math.min(1, Math.abs(aeroSideForce) / 300) * clrShift;
-  const totalWeatherHelm = clamp(heelWeatherTorque + balanceWeatherTorque, -0.9, 0.9);
-  state.weatherHelm = clamp(totalWeatherHelm * (awaRad >= 0 ? 1 : -1), -1, 1);
+  // 12. Yaw Physics (Rudder + Real CE-vs-CLR Sail Trim & Heel-Induced Rudderless Steering!)
+  // First project note: Real dinghy sailors practice "rudderless sailing" by balancing Centre of
+  // Effort (CE) against Centre of Lateral Resistance (CLR):
+  //  - Sheet IN -> boom pulls aft -> CE moves behind CLR -> Weather Helm (bow turns UP into wind)
+  //  - Ease OUT -> boom swings forward -> CE moves ahead of CLR + forward mast/luff pressure -> Lee Helm (bears AWAY)
+  //  - Heel leeward -> curved leeward hull & off-center rig drive -> Weather Helm (heads UP)
+  //  - Heel windward -> hiking hard / rolling windward -> Lee Helm (bears AWAY)
+  //  - Board down & weight forward -> CLR shifts forward (weather helm); board up & weight aft -> CLR shifts aft (lee helm)
+  const windSide = awaRad >= 0 ? 1 : -1;
+
+  // A. Heel-induced yaw (curved underwater hull waterline + off-center sail drive force)
+  const headwayFactor = clamp(Math.max(0, newFwdSpeed) / 2.2, 0.25, 1.35);
+  const driveLoad = clamp(aeroFwdForce / 220, 0, 1.3);
+  const ironsHeelGate = clamp((absAwa - 0.24) / 0.44, 0.40, 1.0);
+  const heelYawTorque =
+    -Math.sin(state.heelAngle) * (headwayFactor * 0.90 + driveLoad * 0.68) * ironsHeelGate;
+
+  // B. Longitudinal CE vs CLR balance from boom/mainsheet trim, draft position, centreboard & fore-aft weight
+  const balancedBoomRad = clamp(absAwa * 0.66 - 0.08, 0.24, 1.38);
+  const boomCeShift =
+    (Math.cos(effectiveBoomFromAft) - Math.cos(balancedBoomRad)) * 1.35 +
+    clamp((balancedBoomRad - effectiveBoomFromAft) * 0.55, -0.55, 0.55);
+  const draftCeShift = (sailDraftPos - 0.41) * 1.1;
+  const boardClrShift = (centreboard - 0.85) * 0.42;
+  const foreAftClrShift = state.body.foreAft * 0.28;
+  const ceBehindClr = boomCeShift + draftCeShift + boardClrShift + foreAftClrShift;
+
+  const sideForceScale = clamp(Math.abs(aeroSideForce) / 210, 0.12, 1.45);
+  const sailTrimYawTorque = windSide * sideForceScale * ceBehindClr * 0.78;
+
+  // C. Eased-sheet / forward mast & luff pressure: letting the mainsheet out past the wind angle
+  // dumps aft weather helm so forward rig windage ahead of CLR cleanly bears the bow away from the wind
+  const sheetSlackRad = Math.max(0, maxBoomAngleRad - effectiveBoomFromAft);
+  const offWindGate = clamp((absAwa - 0.14) / 0.24, 0, 1);
+  const luffEaseFactor = clamp(sheetSlackRad / 0.62, 0, 1) * clamp(awSpeedMs / 5.5, 0.22, 1.35);
+  const easedMastLeeTorque = -windSide * luffEaseFactor * offWindGate * 0.62;
+
+  const totalHelmTorque = clamp(heelYawTorque + sailTrimYawTorque + easedMastLeeTorque, -1.65, 1.65);
+  // Signed relative to the wind: + = weather helm (bow wants to head UP), - = lee helm (bow wants to bear AWAY)
+  state.weatherHelm = clamp(totalHelmTorque * windSide, -1, 1);
 
   const minRudderFlow = Math.abs(state.rudderAngle) > 0.1 ? 0.85 : 0.35;
   const rudderFlow = Math.max(clamp(Math.abs(newFwdSpeed) / 1.8, 0.35, 1.55), minRudderFlow);
@@ -703,7 +738,7 @@ export function stepDinghyPhysics(
   const rudderTorque = state.rudderAngle * rudderFlow * 3.45 * rudderDir;
 
   const yawDamping = 2.3 + centreboard * 0.8;
-  const netYawAccel = (rudderTorque + totalWeatherHelm * 0.30 - state.yawRate * yawDamping) * 2.05;
+  const netYawAccel = (rudderTorque + totalHelmTorque * 0.68 - state.yawRate * yawDamping) * 2.05;
   state.yawRate += netYawAccel * dt;
   state.heading = normalizeDeg360(((state.heading + state.yawRate * dt) * 180) / Math.PI) * (Math.PI / 180);
 

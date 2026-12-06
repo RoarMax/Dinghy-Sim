@@ -16,6 +16,7 @@ import { BoatState, SailorSetup } from '../sim/dinghyTypes';
 import { COURSE_MARKS, clamp } from '../sim/dinghyPhysics';
 import { sampleWaveHeight, sampleWaveSlope } from '../sim/waveField';
 import { createWaterBumpTexture } from './textures';
+import { SafetyRibHandle, buildSafetyRibModel } from './safetyRibModel';
 
 interface WakeParticle {
   x: number;
@@ -97,8 +98,7 @@ export class OceanEnvironment {
 
   private readonly clouds: CloudCluster[] = [];
   private readonly seagulls: SeagullActor[] = [];
-  private safetyRibGroup!: THREE.Group;
-  private ribBeaconMat!: THREE.MeshStandardMaterial;
+  private safetyRib!: SafetyRibHandle;
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly disposables: Array<{ dispose: () => void }> = [];
@@ -677,95 +677,13 @@ export class OceanEnvironment {
   }
 
   /**
-   * Builds a composite 3D Safety / Coach RIB (rigid inflatable boat) that patrols the outer bay.
+   * Builds the weathered dirty-yellow Humber Assault Safety RIB & bearded safety helm character.
    */
   private buildSafetyRib(scene: THREE.Scene): void {
-    const grp = new THREE.Group();
-    grp.name = 'SafetyPatrolRIB';
-    grp.rotation.order = 'YXZ';
-
-    const hullFiberglassMat = new THREE.MeshStandardMaterial({ color: 0xc8cfd6, roughness: 0.32, metalness: 0.08 });
-    const tubeOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.44, metalness: 0.04 });
-    const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.75, metalness: 0.15 });
-    const stainlessMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x476878, roughness: 0.12, transparent: true, opacity: 0.58 });
-    const lifeVestMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.48 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xdfb292, roughness: 0.55 });
-    this.ribBeaconMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.1,
-      roughness: 0.2,
-    });
-    this.disposables.push(hullFiberglassMat, tubeOrangeMat, darkTrimMat, stainlessMat, glassMat, lifeVestMat, skinMat, this.ribBeaconMat);
-
-    // Fiberglass floor/hull core
-    const hullGeo = new THREE.BoxGeometry(1.38, 0.48, 4.6);
-    const hull = new THREE.Mesh(hullGeo, hullFiberglassMat);
-    hull.position.set(0, 0.22, 0);
-    hull.castShadow = true;
-    grp.add(hull);
-
-    // Port & Starboard inflatable pontoon tubes
-    const tubeGeo = new THREE.CapsuleGeometry(0.32, 3.55, 6, 12);
-    tubeGeo.rotateX(Math.PI / 2);
-    const portTube = new THREE.Mesh(tubeGeo, tubeOrangeMat);
-    portTube.position.set(-0.78, 0.36, 0.38);
-    portTube.castShadow = true;
-    const stbdTube = new THREE.Mesh(tubeGeo, tubeOrangeMat);
-    stbdTube.position.set(0.78, 0.36, 0.38);
-    stbdTube.castShadow = true;
-    grp.add(portTube, stbdTube);
-
-    // Curved bow collar
-    const bowTubeGeo = new THREE.TorusGeometry(0.78, 0.31, 10, 16, Math.PI);
-    bowTubeGeo.rotateX(Math.PI / 2);
-    const bowTube = new THREE.Mesh(bowTubeGeo, tubeOrangeMat);
-    bowTube.position.set(0, 0.38, -1.42);
-    bowTube.rotation.z = Math.PI;
-    bowTube.scale.set(1.0, 1.45, 1.0);
-    grp.add(bowTube);
-
-    // Center steering jockey console & acrylic windscreen
-    const consoleGeo = new THREE.BoxGeometry(0.68, 0.88, 0.72);
-    const consoleMesh = new THREE.Mesh(consoleGeo, hullFiberglassMat);
-    consoleMesh.position.set(0, 0.78, -0.2);
-    consoleMesh.castShadow = true;
-    const screenGeo = new THREE.BoxGeometry(0.62, 0.36, 0.05);
-    const screenMesh = new THREE.Mesh(screenGeo, glassMat);
-    screenMesh.position.set(0, 1.32, -0.42);
-    screenMesh.rotation.x = -0.35;
-    grp.add(consoleMesh, screenMesh);
-
-    // Aft stainless A-frame arch + safety strobe beacon
-    const archGeo = new THREE.TorusGeometry(0.74, 0.04, 8, 14, Math.PI);
-    const archMesh = new THREE.Mesh(archGeo, stainlessMat);
-    archMesh.position.set(0, 0.68, 1.78);
-    const beaconGeo = new THREE.SphereGeometry(0.11, 10, 8);
-    const beaconMesh = new THREE.Mesh(beaconGeo, this.ribBeaconMat);
-    beaconMesh.position.set(0, 1.48, 1.78);
-    grp.add(archMesh, beaconMesh);
-
-    // Transom outboard motor
-    const motorGeo = new THREE.BoxGeometry(0.36, 0.72, 0.46);
-    const motorMesh = new THREE.Mesh(motorGeo, darkTrimMat);
-    motorMesh.position.set(0, 0.56, 2.42);
-    grp.add(motorMesh);
-
-    // Coach/Safety Helm driver
-    const driverTorsoGeo = new THREE.CapsuleGeometry(0.19, 0.34, 6, 10);
-    const driverTorso = new THREE.Mesh(driverTorsoGeo, lifeVestMat);
-    driverTorso.position.set(0, 1.05, 0.45);
-    const driverHeadGeo = new THREE.SphereGeometry(0.13, 10, 8);
-    const driverHead = new THREE.Mesh(driverHeadGeo, skinMat);
-    driverHead.position.set(0, 1.48, 0.45);
-    grp.add(driverTorso, driverHead);
-
-    this.disposables.push(hullGeo, tubeGeo, bowTubeGeo, consoleGeo, screenGeo, archGeo, beaconGeo, motorGeo, driverTorsoGeo, driverHeadGeo);
-
-    grp.position.set(175, 0, -40);
-    scene.add(grp);
-    this.safetyRibGroup = grp;
+    this.safetyRib = buildSafetyRibModel();
+    this.safetyRib.group.position.set(28.6, 0, 23.2);
+    scene.add(this.safetyRib.group);
+    this.disposables.push({ dispose: () => this.safetyRib.dispose() });
   }
 
   /**
@@ -928,12 +846,13 @@ export class OceanEnvironment {
       c.group.position.set(c.x, c.y, c.z);
     }
 
-    // 4. Cruise Safety / Coach RIB along scenic outer regatta loop
-    const ribAngle = elapsedSec * 0.036 + 0.35;
-    const ribRx = 185;
-    const ribRz = 205;
-    const ribCenterZ = -30;
-    const ribX = Math.cos(ribAngle) * ribRx;
+    // 4. Cruise Humber Assault Safety RIB along scenic regatta-watch patrol loop
+    const ribAngle = elapsedSec * 0.052 + 2.66;
+    const ribCenterX = 80;
+    const ribCenterZ = -24;
+    const ribRx = 58;
+    const ribRz = 102;
+    const ribX = ribCenterX + Math.cos(ribAngle) * ribRx;
     const ribZ = ribCenterZ + Math.sin(ribAngle) * ribRz;
     const ribDx = -Math.sin(ribAngle) * ribRx;
     const ribDz = Math.cos(ribAngle) * ribRz;
@@ -942,25 +861,28 @@ export class OceanEnvironment {
     const ribSlope = sampleWaveSlope(ribX, ribZ, elapsedSec, waveH);
     const ribFwdX = Math.sin(ribHeading);
     const ribFwdZ = -Math.cos(ribHeading);
+    const ribRgtX = Math.cos(ribHeading);
+    const ribRgtZ = Math.sin(ribHeading);
     const ribPitch = clamp(-(ribSlope.dhdx * ribFwdX + ribSlope.dhdz * ribFwdZ) * 0.65 + 0.05, -0.18, 0.22);
+    const ribRoll = clamp(-(ribSlope.dhdx * ribRgtX + ribSlope.dhdz * ribRgtZ) * 0.45, -0.16, 0.16);
 
-    this.safetyRibGroup.position.set(ribX, ribWaveY, ribZ);
-    this.safetyRibGroup.rotation.set(ribPitch, -ribHeading, 0);
-    this.ribBeaconMat.emissiveIntensity = 0.55 + Math.max(0, Math.sin(elapsedSec * 5.2)) * 1.1;
+    this.safetyRib.group.position.set(ribX, ribWaveY, ribZ);
+    this.safetyRib.group.rotation.set(ribPitch, -ribHeading, ribRoll);
+    this.safetyRib.driverHead.rotation.y = Math.sin(elapsedSec * 0.65) * 0.32;
+    this.safetyRib.wheelMesh.rotation.z = Math.sin(elapsedSec * 1.15) * 0.14;
+    this.safetyRib.propMesh.rotation.z += dt * 26;
 
-    this.ribWakeAccum += 18 * dt;
+    this.ribWakeAccum += 20 * dt;
     while (this.ribWakeAccum >= 1) {
       this.ribWakeAccum -= 1;
       const side = Math.random() < 0.5 ? -1 : 1;
-      const rgtX = Math.cos(ribHeading);
-      const rgtZ = Math.sin(ribHeading);
       this.emitWakeParticle(
-        ribX - ribFwdX * 2.4 + rgtX * side * 0.5,
+        ribX - ribFwdX * 2.55 + ribRgtX * side * 0.52,
         ribWaveY + 0.04,
-        ribZ - ribFwdZ * 2.4 + rgtZ * side * 0.5,
-        rgtX * side * 0.85,
+        ribZ - ribFwdZ * 2.55 + ribRgtZ * side * 0.52,
+        ribRgtX * side * 0.85,
         0.04,
-        rgtZ * side * 0.85,
+        ribRgtZ * side * 0.85,
         1.9,
         1.45,
       );
@@ -1083,6 +1005,11 @@ export class OceanEnvironment {
       this.windInstanced.setMatrixAt(i, this._dummy.matrix);
     }
     this.windInstanced.instanceMatrix.needsUpdate = true;
+  }
+
+  public getSafetyRibTransform(outPos: THREE.Vector3): number {
+    outPos.copy(this.safetyRib.group.position);
+    return -this.safetyRib.group.rotation.y;
   }
 
   public dispose(): void {

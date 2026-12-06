@@ -405,3 +405,176 @@ test('fleet AI competitors spawn, sail upwind without stalling, and scale cleanl
   assert.equal(standings[5].rank, 6);
   assert.ok(playerState.raceRank >= 1 && playerState.raceRank <= 6);
 });
+
+test('rudderless sail-trim CE/CLR steering: sheeting IN heads up and easing OUT bears away on both tacks', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', weightKg: 74, baseWindKnots: 14, waveHeightM: 0.05 });
+
+  // Starboard tack close/beam reach (heading 285 deg => TWA +75 deg)
+  const stbdSheetIn = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.96;
+      s.controls.centreboard = 0.95;
+      s.body.lateral = 0.65;
+    },
+    120,
+  );
+  const stbdSheetOut = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.08;
+      s.controls.centreboard = 0.95;
+      s.body.lateral = 0.65;
+    },
+    120,
+  );
+
+  assert.ok(
+    Math.abs(stbdSheetIn.twaDeg) < 62,
+    `Starboard tack sheeting IN with no rudder should head UP into wind (|TWA| < 62°), got ${Math.abs(stbdSheetIn.twaDeg).toFixed(1)}°`,
+  );
+  assert.ok(
+    Math.abs(stbdSheetOut.twaDeg) > 88,
+    `Starboard tack easing OUT with no rudder should bear AWAY from wind (|TWA| > 88°), got ${Math.abs(stbdSheetOut.twaDeg).toFixed(1)}°`,
+  );
+
+  // Port tack close/beam reach (heading 75 deg => TWA -75 deg)
+  const portSheetIn = runSteps(
+    setup,
+    (s) => {
+      s.heading = (75 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.96;
+      s.controls.centreboard = 0.95;
+      s.body.lateral = -0.65;
+    },
+    120,
+  );
+  const portSheetOut = runSteps(
+    setup,
+    (s) => {
+      s.heading = (75 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.08;
+      s.controls.centreboard = 0.95;
+      s.body.lateral = -0.65;
+    },
+    120,
+  );
+
+  assert.ok(
+    Math.abs(portSheetIn.twaDeg) < 62,
+    `Port tack sheeting IN with no rudder should head UP into wind (|TWA| < 62°), got ${Math.abs(portSheetIn.twaDeg).toFixed(1)}°`,
+  );
+  assert.ok(
+    Math.abs(portSheetOut.twaDeg) > 88,
+    `Port tack easing OUT with no rudder should bear AWAY from wind (|TWA| > 88°), got ${Math.abs(portSheetOut.twaDeg).toFixed(1)}°`,
+  );
+});
+
+test('rudderless heel & CLR weight steering: leeward heel heads UP and windward heel bears AWAY', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', weightKg: 76, baseWindKnots: 12, waveHeightM: 0.05 });
+
+  // Same balanced mainsheet (0.52) on a 75° reach; only sailor lateral weight changes!
+  const leewardHeel = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.52;
+      s.controls.centreboard = 0.85;
+      s.body.lateral = -0.35; // sitting leeward -> leeward heel
+    },
+    120,
+  );
+
+  const windwardHeel = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.52;
+      s.controls.centreboard = 0.85;
+      s.body.lateral = 1.0; // hiking hard windward -> windward heel
+    },
+    120,
+  );
+
+  assert.ok(
+    leewardHeel.heelAngle < -0.15 && Math.abs(leewardHeel.twaDeg) < 60,
+    `Leeward heel should create weather helm and head UP, got heel=${leewardHeel.heelAngle.toFixed(2)}, |TWA|=${Math.abs(leewardHeel.twaDeg).toFixed(1)}°`,
+  );
+  assert.ok(
+    windwardHeel.heelAngle > 0.08 && Math.abs(windwardHeel.twaDeg) > 84,
+    `Windward heel should create lee helm and bear AWAY, got heel=${windwardHeel.heelAngle.toFixed(2)}, |TWA|=${Math.abs(windwardHeel.twaDeg).toFixed(1)}°`,
+  );
+  assert.ok(
+    Math.abs(windwardHeel.twaDeg) - Math.abs(leewardHeel.twaDeg) > 30,
+    `Weight/heel steering spread should exceed 30°, got ${(Math.abs(windwardHeel.twaDeg) - Math.abs(leewardHeel.twaDeg)).toFixed(1)}°`,
+  );
+});
+
+test('raising centreboard and shifting weight aft moves CLR aft (more lee helm than board down + weight forward)', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', weightKg: 74, baseWindKnots: 13, waveHeightM: 0.05 });
+
+  const clrForward = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.55;
+      s.controls.centreboard = 1.0;
+      s.body.lateral = 0.5;
+      s.body.foreAft = 0.7;
+    },
+    80,
+  );
+
+  const clrAft = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.vx = Math.sin(s.heading) * 3.2;
+      s.vz = -Math.cos(s.heading) * 3.2;
+      s.controls.mainsheet = 0.55;
+      s.controls.centreboard = 0.2;
+      s.body.lateral = 0.5;
+      s.body.foreAft = -0.7;
+    },
+    80,
+  );
+
+  assert.ok(
+    Math.abs(clrAft.twaDeg) > Math.abs(clrForward.twaDeg) + 5,
+    `Board up + weight aft should bear further away than board down + weight forward (aft=${Math.abs(clrAft.twaDeg).toFixed(1)}° vs fwd=${Math.abs(clrForward.twaDeg).toFixed(1)}°)`,
+  );
+});
+
+test('direct HUD rudderTarget steers smoothly and auto-centers cleanly to 0 on release', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', baseWindKnots: 12, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  const inputs = createEmptyInputs();
+  inputs.rudderTarget = 0.85;
+  for (let i = 0; i < 30; i++) {
+    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  }
+  assert.ok(state.rudderAngle > 0.45, `Expected positive rudder angle while holding starboard target, got ${state.rudderAngle.toFixed(3)}`);
+
+  inputs.rudderTarget = null;
+  for (let i = 0; i < 40; i++) {
+    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  }
+  assert.ok(Math.abs(state.rudderAngle) < 0.02, `Expected rudder to cleanly center to 0 on release, got ${state.rudderAngle.toFixed(4)}`);
+});
+

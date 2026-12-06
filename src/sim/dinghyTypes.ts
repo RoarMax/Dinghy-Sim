@@ -11,7 +11,7 @@ export type DinghyRigClass = 'RIG470' | 'RIG576' | 'RIG706';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'finished';
 
-export type CameraMode = 'chase' | 'firstPerson' | 'helm' | 'tactical' | 'orbit';
+export type CameraMode = 'chase' | 'firstPerson' | 'helm' | 'tactical' | 'orbit' | 'safetyRib';
 
 export type CourseMode = 'practice' | 'olympic' | 'fleet';
 
@@ -140,6 +140,8 @@ export interface ControlInputs {
   bodyAft: boolean; // K
   bodyPort: boolean; // J
   bodyStarboard: boolean; // L
+  /** Optional direct helm target (-1 full port .. +1 full starboard) while dragging the HUD rudder bar */
+  rudderTarget?: number | null;
 }
 
 export type PointOfSail =

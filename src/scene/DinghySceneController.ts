@@ -312,6 +312,28 @@ export class DinghySceneController {
         state.z + Math.cos(yaw) * horiz,
       );
       this._camLookAt.set(state.x, 1.85, state.z);
+    } else if (mode === 'safetyRib') {
+      const ribHeading = this.oceanEnv.getSafetyRibTransform(this._eyeWorld);
+      const ribFwdX = Math.sin(ribHeading);
+      const ribFwdZ = -Math.cos(ribHeading);
+      const ribRgtX = Math.cos(ribHeading);
+      const ribRgtZ = Math.sin(ribHeading);
+      // Crisp 3/4 bow-starboard hero camera orbiting smoothly alongside the Humber Assault RIB
+      const camYaw = this.orbitYaw * 0.65;
+      const sideX = ribRgtX * Math.cos(camYaw) + ribFwdX * Math.sin(camYaw);
+      const sideZ = ribRgtZ * Math.cos(camYaw) + ribFwdZ * Math.sin(camYaw);
+      this._camTargetPos.set(
+        this._eyeWorld.x + ribFwdX * 3.5 + sideX * 4.5,
+        this._eyeWorld.y + 2.85,
+        this._eyeWorld.z + ribFwdZ * 3.5 + sideZ * 4.5,
+      );
+      this._camLookAt.set(this._eyeWorld.x, this._eyeWorld.y + 0.85, this._eyeWorld.z);
+      const ribAlpha = 1 - Math.exp(-8 * dt);
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.lerp(this._camTargetPos, ribAlpha);
+      this._currentLookAt.lerp(this._camLookAt, ribAlpha);
+      this.camera.lookAt(this._currentLookAt);
+      return;
     } else {
       const windwardSide = state.awaDeg >= 0 ? 1 : -1;
       const planingPull = state.isPlaning ? 1.15 : 0;

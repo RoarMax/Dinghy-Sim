@@ -46,7 +46,7 @@ const DEFAULT_SETUP: SailorSetup = {
   aiDifficulty: 'intermediate',
 };
 
-const CAMERA_ORDER: CameraMode[] = ['chase', 'firstPerson', 'helm', 'tactical', 'orbit'];
+const CAMERA_ORDER: CameraMode[] = ['chase', 'firstPerson', 'helm', 'tactical', 'orbit', 'safetyRib'];
 
 function getInitialPhase(): GamePhase {
   if (typeof window !== 'undefined') {
@@ -95,9 +95,23 @@ export default function App() {
 
   const clearInputs = useCallback(() => {
     const inp = inputsRef.current;
-    (Object.keys(inp) as Array<keyof ControlInputs>).forEach((k) => {
-      inp[k] = false;
-    });
+    inp.steerLeft = false;
+    inp.steerRight = false;
+    inp.sheetIn = false;
+    inp.sheetEase = false;
+    inp.vangTighten = false;
+    inp.vangEase = false;
+    inp.downhaulTighten = false;
+    inp.downhaulEase = false;
+    inp.outhaulTighten = false;
+    inp.outhaulEase = false;
+    inp.boardDown = false;
+    inp.boardUp = false;
+    inp.bodyForward = false;
+    inp.bodyAft = false;
+    inp.bodyPort = false;
+    inp.bodyStarboard = false;
+    inp.rudderTarget = null;
   }, []);
 
   const resetSessionForSetup = useCallback((nextSetup: SailorSetup) => {
@@ -249,6 +263,21 @@ export default function App() {
     }));
   }, []);
 
+  const handleSteerHold = useCallback((dir: 'left' | 'right', active: boolean) => {
+    if (dir === 'left') {
+      inputsRef.current.steerLeft = active;
+    } else {
+      inputsRef.current.steerRight = active;
+    }
+    if (active) {
+      inputsRef.current.rudderTarget = null;
+    }
+  }, []);
+
+  const handleRudderTargetChange = useCallback((target: number | null) => {
+    inputsRef.current.rudderTarget = target;
+  }, []);
+
   const handleSetCustomRef = useCallback((twdDeg: number) => {
     customWindRef.current = twdDeg;
     setCustomWindRefDeg(twdDeg);
@@ -302,7 +331,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const mapKeyToInput = (code: string): keyof ControlInputs | null => {
+    type BoolControlKey = Exclude<keyof ControlInputs, 'rudderTarget'>;
+    const mapKeyToInput = (code: string): BoolControlKey | null => {
       switch (code) {
         case 'KeyA':
         case 'ArrowLeft':
@@ -492,6 +522,8 @@ export default function App() {
           onToggleAutoTrim={handleToggleAutoTrim}
           onToggleAutoAll={handleToggleAutoAll}
           onBodyChange={handleBodyChange}
+          onSteerHold={handleSteerHold}
+          onRudderTargetChange={handleRudderTargetChange}
         />
       )}
 
