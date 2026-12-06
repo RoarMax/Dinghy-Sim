@@ -1,0 +1,519 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * @file App.tsx
+ * @author Dónal Ruaidhrí Maxwell
+ *
+ * First coding project note:
+ * This root component glues React HUD overlays together with mutable `useRef` state
+ * passed into my Three.js controller, plus a single window keyboard listener for WASD + IJKL!
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AutoTrimConfig,
+  BoatState,
+  CameraMode,
+  ControlInputs,
+  FleetCompetitor,
+  GamePhase,
+  RaceStanding,
+  RigControls,
+  SailorSetup,
+} from './sim/dinghyTypes';
+import {
+  createEmptyInputs,
+  createInitialBoatState,
+  rightCapsizedBoat,
+} from './sim/dinghyPhysics';
+import { computeFleetStandings, createFleetCompetitors } from './sim/fleetAi';
+import { signedAngleDiffDeg } from './sim/tacticalCompass';
+import { DinghySceneController } from './scene/DinghySceneController';
+import { TitleScreen } from './components/TitleScreen';
+import { SailingHud } from './components/SailingHud';
+import { PauseModal } from './components/PauseModal';
+import { RaceFinishModal } from './components/RaceFinishModal';
+
+const DEFAULT_SETUP: SailorSetup = {
+  rigClass: 'RIG576',
+  weightKg: 72,
+  heightCm: 178,
+  baseWindKnots: 14,
+  baseWindDirDeg: 0,
+  waveHeightM: 0.7,
+  courseMode: 'fleet',
+  aiDifficulty: 'intermediate',
+};
+
+const CAMERA_ORDER: CameraMode[] = ['chase', 'firstPerson', 'helm', 'tactical', 'orbit'];
+
+function getInitialPhase(): GamePhase {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return 'playing';
+  }
+  return 'title';
+}
+
+export default function App() {
+  const [setup, setSetup] = useState<SailorSetup>(DEFAULT_SETUP);
+  const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
+  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [muted, setMuted] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [compassVisible, setCompassVisible] = useState(true);
+  const [customWindRefDeg, setCustomWindRefDeg] = useState<number | null>(null);
+  const [shiftHistory, setShiftHistory] = useState<number[]>([0]);
+  const [hudState, setHudState] = useState<BoatState>(() => createInitialBoatState(DEFAULT_SETUP));
+  const [standings, setStandings] = useState<RaceStanding[]>([]);
+
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<DinghySceneController | null>(null);
+  const stateRef = useRef<BoatState>(createInitialBoatState(DEFAULT_SETUP));
+  const competitorsRef = useRef<FleetCompetitor[]>(createFleetCompetitors(DEFAULT_SETUP));
+  const setupRef = useRef<SailorSetup>(DEFAULT_SETUP);
+  const inputsRef = useRef<ControlInputs>(createEmptyInputs());
+  const phaseRef = useRef<GamePhase>(phase);
+  const cameraModeRef = useRef<CameraMode>(cameraMode);
+  const customWindRef = useRef<number | null>(null);
+  const lastShiftSampleSecRef = useRef<number>(-99);
+
+  useEffect(() => {
+    setupRef.current = setup;
+  }, [setup]);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+    document.body.dataset.state = phase === 'finished' ? 'gameover' : phase;
+  }, [phase]);
+
+  useEffect(() => {
+    cameraModeRef.current = cameraMode;
+  }, [cameraMode]);
+
+  const clearInputs = useCallback(() => {
+    const inp = inputsRef.current;
+    (Object.keys(inp) as Array<keyof ControlInputs>).forEach((k) => {
+      inp[k] = false;
+    });
+  }, []);
+
+  const resetSessionForSetup = useCallback((nextSetup: SailorSetup) => {
+    const fresh = createInitialBoatState(nextSetup);
+    const fleet = createFleetCompetitors(nextSetup);
+    stateRef.current = fresh;
+    competitorsRef.current = fleet;
+    customWindRef.current = null;
+    setCustomWindRefDeg(null);
+    lastShiftSampleSecRef.current = -99;
+    setShiftHistory([0]);
+    const initStandings = nextSetup.courseMode === 'fleet' ? computeFleetStandings(fresh, fleet) : [];
+    setStandings(initStandings);
+    setHudState({
+      ...fresh,
+      controls: { ...fresh.controls },
+      autoTrim: { ...fresh.autoTrim },
+      recommendedTrim: { ...fresh.recommendedTrim },
+      body: { ...fresh.body },
+    });
+  }, []);
+
+  const handleSetupChange = useCallback(
+    (next: SailorSetup) => {
+      const courseChanged = next.courseMode !== setupRef.current.courseMode;
+      setupRef.current = next;
+      setSetup(next);
+      if (courseChanged && phaseRef.current === 'playing') {
+        clearInputs();
+        resetSessionForSetup(next);
+        controllerRef.current?.snapCameraToPlay();
+      }
+    },
+    [clearInputs, resetSessionForSetup],
+  );
+
+  const handleLaunch = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    clearInputs();
+    resetSessionForSetup(setupRef.current);
+    document.body.dataset.state = 'playing';
+    phaseRef.current = 'playing';
+    setPhase('playing');
+    setSetupOpen(false);
+    controllerRef.current?.initAudio();
+    controllerRef.current?.snapCameraToPlay();
+  }, [clearInputs, resetSessionForSetup]);
+
+  const handleRestart = useCallback(() => {
+    clearInputs();
+    resetSessionForSetup(setupRef.current);
+    document.body.dataset.state = 'playing';
+    phaseRef.current = 'playing';
+    setPhase('playing');
+    controllerRef.current?.snapCameraToPlay();
+  }, [clearInputs, resetSessionForSetup]);
+
+  const handleResume = useCallback(() => {
+    clearInputs();
+    document.body.dataset.state = 'playing';
+    phaseRef.current = 'playing';
+    setPhase('playing');
+  }, [clearInputs]);
+
+  const handlePause = useCallback(() => {
+    clearInputs();
+    document.body.dataset.state = 'paused';
+    phaseRef.current = 'paused';
+    setPhase('paused');
+  }, [clearInputs]);
+
+  const handleBackToTitle = useCallback(() => {
+    clearInputs();
+    resetSessionForSetup(setupRef.current);
+    document.body.dataset.state = 'title';
+    phaseRef.current = 'title';
+    setPhase('title');
+    setSetupOpen(false);
+  }, [clearInputs, resetSessionForSetup]);
+
+  const handleCycleCamera = useCallback(() => {
+    setCameraMode((prev) => {
+      const idx = CAMERA_ORDER.indexOf(prev);
+      return CAMERA_ORDER[(idx + 1) % CAMERA_ORDER.length];
+    });
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      controllerRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleRightBoat = useCallback(() => {
+    rightCapsizedBoat(stateRef.current);
+    setHudState({
+      ...stateRef.current,
+      controls: { ...stateRef.current.controls },
+      autoTrim: { ...stateRef.current.autoTrim },
+      recommendedTrim: { ...stateRef.current.recommendedTrim },
+      body: { ...stateRef.current.body },
+    });
+  }, []);
+
+  const handleControlChange = useCallback(<K extends keyof RigControls>(key: K, val: number) => {
+    stateRef.current.controls[key] = val;
+    if (key === 'vang') stateRef.current.autoTrim.vang = false;
+    else if (key === 'downhaul') stateRef.current.autoTrim.downhaul = false;
+    else if (key === 'outhaul') stateRef.current.autoTrim.outhaul = false;
+    setHudState((prev) => ({
+      ...prev,
+      controls: { ...prev.controls, [key]: val },
+      autoTrim: { ...stateRef.current.autoTrim },
+    }));
+  }, []);
+
+  const handleToggleAutoTrim = useCallback((key: keyof AutoTrimConfig) => {
+    const nextVal = !stateRef.current.autoTrim[key];
+    stateRef.current.autoTrim[key] = nextVal;
+    setHudState((prev) => ({
+      ...prev,
+      autoTrim: { ...prev.autoTrim, [key]: nextVal },
+    }));
+  }, []);
+
+  const handleToggleAutoAll = useCallback(() => {
+    const at = stateRef.current.autoTrim;
+    const allOn = at.vang && at.downhaul && at.outhaul;
+    const next = !allOn;
+    at.vang = next;
+    at.downhaul = next;
+    at.outhaul = next;
+    setHudState((prev) => ({
+      ...prev,
+      autoTrim: { vang: next, downhaul: next, outhaul: next },
+    }));
+  }, []);
+
+  const handleBodyChange = useCallback((lateral: number, foreAft: number) => {
+    stateRef.current.body.lateral = lateral;
+    stateRef.current.body.foreAft = foreAft;
+    setHudState((prev) => ({
+      ...prev,
+      body: { lateral, foreAft },
+    }));
+  }, []);
+
+  const handleSetCustomRef = useCallback((twdDeg: number) => {
+    customWindRef.current = twdDeg;
+    setCustomWindRefDeg(twdDeg);
+    lastShiftSampleSecRef.current = -99;
+    setShiftHistory([0]);
+  }, []);
+
+  const handleResetRef = useCallback(() => {
+    customWindRef.current = null;
+    setCustomWindRefDeg(null);
+    lastShiftSampleSecRef.current = -99;
+    setShiftHistory([0]);
+  }, []);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const controller = new DinghySceneController(
+      container,
+      { stateRef, setupRef, inputsRef, phaseRef, cameraModeRef, competitorsRef },
+      {
+        onHudUpdate: (snapshot, nextStandings) => {
+          setHudState(snapshot);
+          setStandings(nextStandings);
+          if (snapshot.sessionTimeSec - lastShiftSampleSecRef.current >= 0.85) {
+            lastShiftSampleSecRef.current = snapshot.sessionTimeSec;
+            const refDir = customWindRef.current ?? setupRef.current.baseWindDirDeg;
+            const shift = signedAngleDiffDeg(snapshot.trueWindDirDeg, refDir);
+            setShiftHistory((prev) => {
+              const next = [...prev, shift];
+              return next.length > 24 ? next.slice(next.length - 24) : next;
+            });
+          }
+        },
+        onRaceFinish: (snapshot, finalStandings) => {
+          setHudState(snapshot);
+          setStandings(finalStandings);
+          document.body.dataset.state = 'gameover';
+          phaseRef.current = 'finished';
+          setPhase('finished');
+        },
+      },
+    );
+    controllerRef.current = controller;
+
+    return () => {
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const mapKeyToInput = (code: string): keyof ControlInputs | null => {
+      switch (code) {
+        case 'KeyA':
+        case 'ArrowLeft':
+          return 'steerLeft';
+        case 'KeyD':
+        case 'ArrowRight':
+          return 'steerRight';
+        case 'KeyW':
+        case 'ArrowUp':
+          return 'sheetIn';
+        case 'KeyS':
+        case 'ArrowDown':
+          return 'sheetEase';
+        case 'KeyE':
+          return 'vangTighten';
+        case 'KeyQ':
+          return 'vangEase';
+        case 'KeyX':
+          return 'downhaulTighten';
+        case 'KeyZ':
+          return 'downhaulEase';
+        case 'KeyV':
+          return 'outhaulTighten';
+        case 'KeyC':
+          return 'outhaulEase';
+        case 'KeyR':
+          return 'boardDown';
+        case 'KeyF':
+          return 'boardUp';
+        case 'KeyI':
+          return 'bodyForward';
+        case 'KeyK':
+          return 'bodyAft';
+        case 'KeyJ':
+          return 'bodyPort';
+        case 'KeyL':
+          return 'bodyStarboard';
+        default:
+          return null;
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (phaseRef.current === 'title' || phaseRef.current === 'finished') {
+        if ((e.code === 'Enter' || e.code === 'Space') && !(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+          handleLaunch();
+        }
+        return;
+      }
+
+      if (e.repeat) {
+        const heldKey = mapKeyToInput(e.code);
+        if (heldKey) {
+          inputsRef.current[heldKey] = true;
+        }
+        return;
+      }
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        e.preventDefault();
+        if (phaseRef.current === 'playing') handlePause();
+        else if (phaseRef.current === 'paused') handleResume();
+        return;
+      }
+
+      if (phaseRef.current !== 'playing') return;
+
+      if (e.code === 'KeyB') {
+        e.preventDefault();
+        handleCycleCamera();
+        return;
+      }
+      if (e.code === 'KeyH') {
+        e.preventDefault();
+        setDockCollapsed((c) => !c);
+        return;
+      }
+      if (e.code === 'KeyN') {
+        e.preventDefault();
+        setCompassVisible((v) => !v);
+        return;
+      }
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        handleToggleMute();
+        return;
+      }
+      if (e.code === 'KeyT' && stateRef.current.isCapsized) {
+        e.preventDefault();
+        handleRightBoat();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleBodyChange(0, 0);
+        return;
+      }
+
+      const inputField = mapKeyToInput(e.code);
+      if (inputField) {
+        if (e.code.startsWith('Arrow')) e.preventDefault();
+        inputsRef.current[inputField] = true;
+        if (inputField === 'vangTighten' || inputField === 'vangEase') {
+          stateRef.current.autoTrim.vang = false;
+        } else if (inputField === 'downhaulTighten' || inputField === 'downhaulEase') {
+          stateRef.current.autoTrim.downhaul = false;
+        } else if (inputField === 'outhaulTighten' || inputField === 'outhaulEase') {
+          stateRef.current.autoTrim.outhaul = false;
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const inputField = mapKeyToInput(e.code);
+      if (inputField) {
+        inputsRef.current[inputField] = false;
+      }
+    };
+
+    const onBlurOrHidden = () => {
+      clearInputs();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlurOrHidden);
+    document.addEventListener('visibilitychange', onBlurOrHidden);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlurOrHidden);
+      document.removeEventListener('visibilitychange', onBlurOrHidden);
+    };
+  }, [
+    clearInputs,
+    handleBodyChange,
+    handleCycleCamera,
+    handleLaunch,
+    handlePause,
+    handleResume,
+    handleRightBoat,
+    handleToggleMute,
+  ]);
+
+  return (
+    <main className="relative w-full h-full overflow-hidden bg-[#091522]">
+      <div
+        ref={mountRef}
+        data-testid="webgl-viewport"
+        className="fixed inset-0 w-full h-full"
+      />
+
+      {phase === 'title' && (
+        <TitleScreen
+          setup={setup}
+          onSetupChange={handleSetupChange}
+          onLaunch={handleLaunch}
+        />
+      )}
+
+      {(phase === 'playing' || phase === 'paused' || phase === 'finished') && (
+        <SailingHud
+          state={hudState}
+          setup={setup}
+          standings={standings}
+          cameraMode={cameraMode}
+          muted={muted}
+          dockCollapsed={dockCollapsed}
+          setupOpen={setupOpen}
+          compassVisible={compassVisible}
+          referenceWindDirDeg={customWindRefDeg ?? setup.baseWindDirDeg}
+          hasCustomRef={customWindRefDeg !== null}
+          shiftHistory={shiftHistory}
+          onToggleCompass={() => setCompassVisible((v) => !v)}
+          onSetCustomRef={handleSetCustomRef}
+          onResetRef={handleResetRef}
+          onToggleDock={() => setDockCollapsed((c) => !c)}
+          onToggleSetup={() => setSetupOpen((o) => !o)}
+          onCycleCamera={handleCycleCamera}
+          onToggleMute={handleToggleMute}
+          onPause={handlePause}
+          onRightBoat={handleRightBoat}
+          onSetupChange={handleSetupChange}
+          onControlChange={handleControlChange}
+          onToggleAutoTrim={handleToggleAutoTrim}
+          onToggleAutoAll={handleToggleAutoAll}
+          onBodyChange={handleBodyChange}
+        />
+      )}
+
+      {phase === 'paused' && (
+        <PauseModal
+          state={hudState}
+          setup={setup}
+          onResume={handleResume}
+          onRestart={handleRestart}
+          onBackToTitle={handleBackToTitle}
+        />
+      )}
+
+      {phase === 'finished' && (
+        <RaceFinishModal
+          state={hudState}
+          setup={setup}
+          standings={standings}
+          onRaceAgain={handleRestart}
+          onBackToTitle={handleBackToTitle}
+        />
+      )}
+    </main>
+  );
+}

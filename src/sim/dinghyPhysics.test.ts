@@ -1,0 +1,407 @@
+/**
+ * @file dinghyPhysics.test.ts
+ * @author Dónal Ruaidhrí Maxwell
+ *
+ * First coding project note:
+ * Writing unit tests for my sailing physics caught the huge sign bug where the boat went
+ * backwards! Running `tsx --test` verifies upwind VMG, tacking, beam reaching, leeway,
+ * sail trim controls, coastal chop, and AI fleet scaling automatically.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COURSE_MARKS,
+  OLYMPIC_TRIANGLE_LEGS,
+  computeMaxHikingLeverM,
+  computeMaxSailorRightingMomentNm,
+  createEmptyInputs,
+  createInitialBoatState,
+  rightCapsizedBoat,
+  stepDinghyPhysics,
+} from './dinghyPhysics';
+import { sampleWaveHeight, sampleWaveSlope } from './waveField';
+import {
+  computeFleetStandings,
+  createFleetCompetitors,
+  stepFleetCompetitor,
+} from './fleetAi';
+import { SailorSetup } from './dinghyTypes';
+
+function makeSetup(overrides: Partial<SailorSetup> = {}): SailorSetup {
+  return {
+    rigClass: 'RIG576',
+    weightKg: 72,
+    heightCm: 178,
+    baseWindKnots: 13,
+    baseWindDirDeg: 0,
+    waveHeightM: 0.25,
+    courseMode: 'practice',
+    aiDifficulty: 'intermediate',
+    ...overrides,
+  };
+}
+
+function runSteps(
+  setup: SailorSetup,
+  configure: (state: ReturnType<typeof createInitialBoatState>) => void,
+  steps = 120,
+  dt = 0.025,
+) {
+  const state = createInitialBoatState(setup);
+  configure(state);
+  const inputs = createEmptyInputs();
+  for (let i = 0; i < steps; i++) {
+    stepDinghyPhysics(state, setup, inputs, dt, { enableDynamicWind: false });
+  }
+  return state;
+}
+
+test('boat sails briskly FORWARD close-hauled on both starboard and port tacks (never backwards!)', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', weightKg: 75, baseWindKnots: 14 });
+
+  // Starboard tack close-hauled (heading 314 deg with North wind = 0 deg)
+  const stbdBeat = runSteps(
+    setup,
+    (s) => {
+      s.heading = (314 * Math.PI) / 180;
+      s.vx = 0;
+      s.vz = 0;
+      s.controls.mainsheet = 0.78;
+      s.controls.centreboard = 1.0;
+      s.body.lateral = 0.75;
+    },
+    180,
+  );
+  assert.ok(
+    stbdBeat.forwardSpeedMs > 2.2 && stbdBeat.vmgKnots > 1.8,
+    `Expected brisk forward starboard close-hauled speed, got fwd=${stbdBeat.forwardSpeedMs.toFixed(2)} m/s, vmg=${stbdBeat.vmgKnots.toFixed(2)} kts`,
+  );
+
+  // Port tack close-hauled (heading 46 deg with North wind = 0 deg)
+  const portBeat = runSteps(
+    setup,
+    (s) => {
+      s.heading = (46 * Math.PI) / 180;
+      s.vx = 0;
+      s.vz = 0;
+      s.controls.mainsheet = 0.78;
+      s.controls.centreboard = 1.0;
+      s.body.lateral = -0.75;
+    },
+    180,
+  );
+  assert.ok(
+    portBeat.forwardSpeedMs > 2.2 && portBeat.vmgKnots > 1.8,
+    `Expected brisk forward port close-hauled speed, got fwd=${portBeat.forwardSpeedMs.toFixed(2)} m/s, vmg=${portBeat.vmgKnots.toFixed(2)} kts`,
+  );
+});
+
+test('tacking through head-to-wind smoothly carries headway onto opposite tack without getting stuck backwards', () => {
+  const setup = makeSetup({ rigClass: 'RIG706', weightKg: 80, baseWindKnots: 14 });
+  const state = createInitialBoatState(setup);
+  state.heading = (314 * Math.PI) / 180;
+  state.controls.mainsheet = 0.78;
+  state.body.lateral = 0.75;
+  const inputs = createEmptyInputs();
+
+  // Hold starboard rudder (D) until crossed through North onto port tack (~046 deg), then hike port
+  inputs.steerRight = true;
+  for (let i = 0; i < 160; i++) {
+    const hDeg = (state.heading * 180) / Math.PI;
+    if (hDeg > 42 && hDeg < 90) {
+      inputs.steerRight = false;
+      state.body.lateral = -0.75;
+    }
+    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  }
+
+  assert.ok(
+    state.forwardSpeedMs > 2.0,
+    `Boat should accelerate forward cleanly after completing a tack, got ${state.forwardSpeedMs.toFixed(2)} m/s`,
+  );
+});
+
+test('taller and heavier sailors generate greater maximum hiking leverage and righting moment', () => {
+  const shortLever = computeMaxHikingLeverM(155);
+  const tallLever = computeMaxHikingLeverM(195);
+  assert.ok(tallLever > shortLever, `Expected tall lever (${tallLever}) > short lever (${shortLever})`);
+
+  const lightRm = computeMaxSailorRightingMomentNm(55, 165);
+  const heavyTallRm = computeMaxSailorRightingMomentNm(85, 190);
+  assert.ok(heavyTallRm > lightRm * 1.5, 'Heavier taller sailor should produce significantly higher righting moment');
+});
+
+test('7.06 m² full rig produces stronger heeling moment and drive than 4.70 m² rig on identical beam reach', () => {
+  const setup4 = makeSetup({ rigClass: 'RIG470', weightKg: 75, baseWindKnots: 14 });
+  const setup7 = makeSetup({ rigClass: 'RIG706', weightKg: 75, baseWindKnots: 14 });
+
+  const configureBeamReach = (s: ReturnType<typeof createInitialBoatState>) => {
+    s.heading = (270 * Math.PI) / 180;
+    s.vx = -3.0;
+    s.vz = 0;
+    s.controls.mainsheet = 0.45;
+    s.controls.vang = 0.5;
+    s.controls.outhaul = 0.5;
+    s.controls.downhaul = 0.3;
+    s.controls.centreboard = 0.7;
+    s.body.lateral = 0.8;
+    s.body.foreAft = -0.2;
+  };
+
+  const s4 = runSteps(setup4, configureBeamReach, 80);
+  const s7 = runSteps(setup7, configureBeamReach, 80);
+
+  assert.ok(
+    s7.heelingMomentNm > s4.heelingMomentNm * 1.35,
+    `7.06 m² heel moment (${s7.heelingMomentNm.toFixed(1)}) should exceed 4.70 m² (${s4.heelingMomentNm.toFixed(1)})`,
+  );
+  assert.ok(
+    s7.forwardSpeedMs > 3.5 && s7.speedKnots > s4.speedKnots,
+    `7.06 m² speed (${s7.speedKnots.toFixed(2)}) should exceed 4.70 m² (${s4.speedKnots.toFixed(2)}) forward on a reach`,
+  );
+});
+
+test('head-to-wind (In Irons) causes sail luffing and stalls forward speed without zooming backwards', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', weightKg: 70, heightCm: 175, baseWindKnots: 12 });
+
+  const state = runSteps(
+    setup,
+    (s) => {
+      s.heading = 0;
+      s.vx = 0;
+      s.vz = -2.5;
+      s.controls.mainsheet = 0.9;
+      s.body.lateral = 0;
+    },
+    140,
+  );
+
+  assert.equal(state.pointOfSail, 'In Irons');
+  assert.ok(state.luffing > 0.5, `Expected sail to luff in irons, got ${state.luffing}`);
+  assert.ok(state.forwardSpeedMs < 0.8, `Expected boat to stall in irons, got ${state.forwardSpeedMs.toFixed(2)} m/s`);
+  assert.ok(state.forwardSpeedMs >= -0.6, `Expected transom drag to stop excessive astern drift, got ${state.forwardSpeedMs.toFixed(2)} m/s`);
+});
+
+test('raising centreboard upwind increases leeway drift significantly', () => {
+  const setup = makeSetup({ rigClass: 'RIG576', baseWindKnots: 13 });
+
+  const boardDown = runSteps(
+    setup,
+    (s) => {
+      s.heading = (312 * Math.PI) / 180;
+      s.controls.mainsheet = 0.82;
+      s.controls.centreboard = 1.0;
+      s.body.lateral = 0.7;
+    },
+    60,
+  );
+
+  const boardUp = runSteps(
+    setup,
+    (s) => {
+      s.heading = (312 * Math.PI) / 180;
+      s.controls.mainsheet = 0.82;
+      s.controls.centreboard = 0.15;
+      s.body.lateral = 0.7;
+    },
+    60,
+  );
+
+  assert.ok(
+    boardUp.leewayDeg > boardDown.leewayDeg * 1.4,
+    `Board up leeway (${boardUp.leewayDeg.toFixed(1)}°) should be much larger than board down (${boardDown.leewayDeg.toFixed(1)}°)`,
+  );
+});
+
+test('vang, downhaul, and outhaul measurably reshape sail camber, draft position, and twist', () => {
+  const setup = makeSetup({ rigClass: 'RIG706', weightKg: 80, heightCm: 184, baseWindKnots: 16 });
+
+  const looseRig = runSteps(
+    setup,
+    (s) => {
+      s.controls.mainsheet = 0.4;
+      s.controls.vang = 0.05;
+      s.controls.downhaul = 0.05;
+      s.controls.outhaul = 0.05;
+      s.body.lateral = 0.8;
+    },
+    10,
+  );
+
+  const flatRig = runSteps(
+    setup,
+    (s) => {
+      s.controls.mainsheet = 0.4;
+      s.controls.vang = 0.95;
+      s.controls.downhaul = 0.95;
+      s.controls.outhaul = 0.95;
+      s.body.lateral = 0.8;
+    },
+    10,
+  );
+
+  assert.ok(flatRig.sailCamber < looseRig.sailCamber, 'Tight outhaul/vang should flatten sail camber');
+  assert.ok(flatRig.sailDraftPos < looseRig.sailDraftPos, 'Tight downhaul should pull draft forward');
+  assert.ok(flatRig.sailTwist < looseRig.sailTwist, 'Tight vang should reduce upper leech twist');
+});
+
+test('extreme un-hiked heel in heavy wind capsizes the dinghy and rightCapsizedBoat recovers cleanly', () => {
+  const setup = makeSetup({ rigClass: 'RIG706', weightKg: 52, heightCm: 160, baseWindKnots: 24 });
+
+  const state = runSteps(
+    setup,
+    (s) => {
+      s.heading = (285 * Math.PI) / 180;
+      s.controls.mainsheet = 0.95;
+      s.controls.vang = 0.85;
+      s.controls.downhaul = 0.0;
+      s.controls.outhaul = 0.1;
+      s.body.lateral = -0.8;
+    },
+    220,
+  );
+
+  assert.equal(state.isCapsized, true, 'Overpowered un-hiked 7.06 m² dinghy should capsize');
+
+  rightCapsizedBoat(state);
+  assert.equal(state.isCapsized, false);
+  assert.equal(state.heelAngle, 0);
+  assert.equal(state.body.lateral, 0);
+});
+
+test('auto-trim targets depower upwind in heavy breeze and ease off for downwind power', () => {
+  const setupHeavy = makeSetup({ rigClass: 'RIG706', weightKg: 74, baseWindKnots: 19 });
+  const setupLight = makeSetup({ rigClass: 'RIG706', weightKg: 74, baseWindKnots: 7 });
+
+  const lightUpwind = runSteps(
+    setupLight,
+    (s) => {
+      s.heading = (312 * Math.PI) / 180;
+      s.autoTrim = { vang: true, downhaul: true, outhaul: true };
+    },
+    100,
+  );
+
+  const heavyUpwind = runSteps(
+    setupHeavy,
+    (s) => {
+      s.heading = (312 * Math.PI) / 180;
+      s.autoTrim = { vang: true, downhaul: true, outhaul: true };
+    },
+    100,
+  );
+
+  const heavyDownwind = runSteps(
+    setupHeavy,
+    (s) => {
+      s.heading = (165 * Math.PI) / 180;
+      s.autoTrim = { vang: true, downhaul: true, outhaul: true };
+    },
+    100,
+  );
+
+  assert.ok(
+    heavyUpwind.controls.downhaul > lightUpwind.controls.downhaul + 0.3,
+    'Heavy upwind auto-trim should pull significantly more downhaul than light air',
+  );
+  assert.ok(
+    heavyUpwind.controls.outhaul > lightUpwind.controls.outhaul + 0.25,
+    'Heavy upwind auto-trim should pull much flatter outhaul than light air',
+  );
+  assert.ok(
+    heavyUpwind.controls.vang > heavyDownwind.controls.vang + 0.2,
+    'Auto-trim should ease vang downwind to prevent death-rolls and open twist',
+  );
+  assert.ok(
+    heavyDownwind.controls.outhaul < 0.35 && heavyDownwind.controls.downhaul < 0.15,
+    'Downwind auto-trim should ease outhaul and downhaul for full sail power',
+  );
+});
+
+test('wave field scales amplitude and slope linearly with waveHeightM and induces hull pitch in coastal chop', () => {
+  const flatH = Math.abs(sampleWaveHeight(12, -24, 3.2, 0.05));
+  const chopH = Math.abs(sampleWaveHeight(12, -24, 3.2, 1.5));
+  assert.ok(chopH > flatH * 20, `Expected 1.5m chop height (${chopH}) >> 0.05m flat (${flatH})`);
+
+  const flatSlope = sampleWaveSlope(12, -24, 3.2, 0.05);
+  const chopSlope = sampleWaveSlope(12, -24, 3.2, 1.5);
+  const flatMag = Math.hypot(flatSlope.dhdx, flatSlope.dhdz);
+  const chopMag = Math.hypot(chopSlope.dhdx, chopSlope.dhdz);
+  assert.ok(chopMag > flatMag * 20, 'Coastal chop slope gradient should scale directly with waveHeightM');
+
+  const flatSetup = makeSetup({ waveHeightM: 0.05, baseWindKnots: 14 });
+  const chopSetup = makeSetup({ waveHeightM: 1.5, baseWindKnots: 14 });
+  const inputs = createEmptyInputs();
+  const sFlat = createInitialBoatState(flatSetup);
+  const sChop = createInitialBoatState(chopSetup);
+  let maxPitchDiff = 0;
+  for (let i = 0; i < 160; i++) {
+    stepDinghyPhysics(sFlat, flatSetup, inputs, 0.025, { enableDynamicWind: false });
+    stepDinghyPhysics(sChop, chopSetup, inputs, 0.025, { enableDynamicWind: false });
+    maxPitchDiff = Math.max(maxPitchDiff, Math.abs(sChop.pitchAngle - sFlat.pitchAngle));
+  }
+  assert.ok(maxPitchDiff > 0.06, `Expected significant pitch motion in 1.5m chop, got max diff ${maxPitchDiff.toFixed(3)} rad`);
+});
+
+test('Olympic Triangle course progresses through all 5 legs and finishes cleanly', () => {
+  const setup = makeSetup({ courseMode: 'olympic' });
+  const state = createInitialBoatState(setup);
+  const inputs = createEmptyInputs();
+
+  assert.equal(state.totalLegs, OLYMPIC_TRIANGLE_LEGS.length);
+  assert.equal(state.activeLegIndex, 0);
+  assert.equal(state.raceFinished, false);
+
+  for (let legIdx = 0; legIdx < OLYMPIC_TRIANGLE_LEGS.length; legIdx++) {
+    const mark = COURSE_MARKS[OLYMPIC_TRIANGLE_LEGS[legIdx].markIndex];
+    state.x = mark.x;
+    state.z = mark.z;
+    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    assert.equal(state.marksRounded, legIdx + 1);
+  }
+
+  assert.equal(state.raceFinished, true, 'Completing leg 5 should mark Olympic Triangle raceFinished');
+  assert.ok(state.raceFinishTimeSec !== null && state.raceFinishTimeSec > 0);
+});
+
+test('fleet AI competitors spawn, sail upwind without stalling, and scale cleanly across beginner/intermediate/expert', () => {
+  const runFleetForDifficulty = (aiDifficulty: 'beginner' | 'intermediate' | 'expert') => {
+    const setup = makeSetup({
+      courseMode: 'fleet',
+      aiDifficulty,
+      baseWindKnots: 14,
+      waveHeightM: 0.65,
+    });
+    const competitors = createFleetCompetitors(setup);
+    assert.equal(competitors.length, 5, 'Fleet mode should spawn 5 AI competitors');
+
+    for (let step = 0; step < 360; step++) {
+      for (const comp of competitors) {
+        stepFleetCompetitor(comp, setup, 0.05, false);
+      }
+    }
+    const avgDistToMark1 =
+      competitors.reduce((sum, c) => sum + c.state.distanceToMarkM, 0) / competitors.length;
+    const avgSpeed =
+      competitors.reduce((sum, c) => sum + c.state.speedKnots, 0) / competitors.length;
+    return { competitors, avgDistToMark1, avgSpeed, setup };
+  };
+
+  const beg = runFleetForDifficulty('beginner');
+  const int = runFleetForDifficulty('intermediate');
+  const exp = runFleetForDifficulty('expert');
+
+  assert.ok(beg.avgSpeed > 2.8, `Beginner AI should sail cleanly forward without stalling, got ${beg.avgSpeed.toFixed(2)} kts`);
+  assert.ok(
+    exp.avgDistToMark1 < int.avgDistToMark1 && int.avgDistToMark1 < beg.avgDistToMark1,
+    `Expected Expert (${exp.avgDistToMark1.toFixed(1)}m) < Intermediate (${int.avgDistToMark1.toFixed(1)}m) < Beginner (${beg.avgDistToMark1.toFixed(1)}m) distance to Mark 1`,
+  );
+
+  const playerState = createInitialBoatState(exp.setup);
+  const standings = computeFleetStandings(playerState, exp.competitors);
+  assert.equal(standings.length, 6);
+  assert.equal(standings[0].rank, 1);
+  assert.equal(standings[5].rank, 6);
+  assert.ok(playerState.raceRank >= 1 && playerState.raceRank <= 6);
+});

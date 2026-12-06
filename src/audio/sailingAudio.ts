@@ -1,0 +1,157 @@
+/**
+ * @file sailingAudio.ts
+ * @author Dónal Ruaidhrí Maxwell
+ *
+ * First coding project note:
+ * Instead of shipping big MP3 audio files, I learned how to use the browser's built-in
+ * Web Audio API to synthesize live wind rush, hull water spray, and sail luffing!
+ */
+
+export class SailingAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private waterGain: GainNode | null = null;
+  private waterFilter: BiquadFilterNode | null = null;
+  private luffGain: GainNode | null = null;
+  private luffLfo: OscillatorNode | null = null;
+  private muted = false;
+  private initialized = false;
+
+  public init(): void {
+    if (this.initialized || typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    try {
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      const master = ctx.createGain();
+      master.gain.value = this.muted ? 0 : 0.35;
+      master.connect(ctx.destination);
+      this.masterGain = master;
+
+      const bufferSize = ctx.sampleRate * 2;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.048;
+        output[i] = (b0 + b1 + b2 + white * 0.04) * 0.7;
+      }
+
+      const windSrc = ctx.createBufferSource();
+      windSrc.buffer = noiseBuffer;
+      windSrc.loop = true;
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 420;
+      windFilter.Q.value = 1.6;
+      const windGain = ctx.createGain();
+      windGain.gain.value = 0.05;
+      windSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(master);
+      windSrc.start();
+      this.windFilter = windFilter;
+      this.windGain = windGain;
+
+      const waterSrc = ctx.createBufferSource();
+      waterSrc.buffer = noiseBuffer;
+      waterSrc.loop = true;
+      const waterFilter = ctx.createBiquadFilter();
+      waterFilter.type = 'lowpass';
+      waterFilter.frequency.value = 500;
+      const waterGain = ctx.createGain();
+      waterGain.gain.value = 0.04;
+      waterSrc.connect(waterFilter);
+      waterFilter.connect(waterGain);
+      waterGain.connect(master);
+      waterSrc.start();
+      this.waterFilter = waterFilter;
+      this.waterGain = waterGain;
+
+      const luffSrc = ctx.createBufferSource();
+      luffSrc.buffer = noiseBuffer;
+      luffSrc.loop = true;
+      const luffFilter = ctx.createBiquadFilter();
+      luffFilter.type = 'bandpass';
+      luffFilter.frequency.value = 160;
+      luffFilter.Q.value = 2.0;
+      const luffGain = ctx.createGain();
+      luffGain.gain.value = 0;
+
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 8.5;
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 0.08;
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(luffGain.gain);
+
+      luffSrc.connect(luffFilter);
+      luffFilter.connect(luffGain);
+      luffGain.connect(master);
+      luffSrc.start();
+      lfo.start();
+      this.luffGain = luffGain;
+      this.luffLfo = lfo;
+
+      this.initialized = true;
+    } catch {
+      // Ignore audio errors in restricted headless environments
+    }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.35, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  public setPaused(paused: boolean): void {
+    if (!this.ctx) return;
+    if (paused && this.ctx.state === 'running') {
+      void this.ctx.suspend();
+    } else if (!paused && this.ctx.state === 'suspended' && !this.muted) {
+      void this.ctx.resume();
+    }
+  }
+
+  public update(awsKnots: number, boatSpeedKnots: number, luffing: number, isPlaning: boolean): void {
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    if (this.windGain && this.windFilter) {
+      const windNorm = Math.min(1, awsKnots / 26);
+      this.windGain.gain.setTargetAtTime(0.03 + windNorm * 0.24, now, 0.1);
+      this.windFilter.frequency.setTargetAtTime(260 + windNorm * 720, now, 0.1);
+    }
+
+    if (this.waterGain && this.waterFilter) {
+      const speedNorm = Math.min(1, boatSpeedKnots / 13);
+      const planeBoost = isPlaning ? 0.12 : 0;
+      this.waterGain.gain.setTargetAtTime(0.02 + speedNorm * 0.22 + planeBoost, now, 0.1);
+      this.waterFilter.frequency.setTargetAtTime(320 + speedNorm * 1400 + (isPlaning ? 650 : 0), now, 0.1);
+    }
+
+    if (this.luffGain && this.luffLfo) {
+      const luffVol = luffing > 0.1 ? Math.min(0.26, luffing * 0.24 * Math.min(1.2, awsKnots / 12)) : 0;
+      this.luffGain.gain.setTargetAtTime(luffVol, now, 0.06);
+      this.luffLfo.frequency.setTargetAtTime(7 + awsKnots * 0.28, now, 0.1);
+    }
+  }
+
+  public dispose(): void {
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+    }
+    this.initialized = false;
+  }
+}
