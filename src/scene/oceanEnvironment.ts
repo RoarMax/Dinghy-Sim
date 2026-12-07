@@ -13,17 +13,25 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BoatState, SailorSetup } from '../sim/dinghyTypes';
-import { COURSE_MARKS, clamp } from '../sim/dinghyPhysics';
+import { COURSE_MARKS, START_FINISH_LINE, clamp } from '../sim/dinghyPhysics';
 import { sampleWaveHeight, sampleWaveSlope } from '../sim/waveField';
 import {
+  COMMITTEE_BOAT_SPEC,
   DISTANT_HEADLANDS,
   GRANITE_SKERRY_REEFS,
   MARTELLO_ISLAND_SPEC,
+  PIN_END_RIB_SPEC,
   WEST_SHORE_SPEC,
   sampleSafetyRibKinematics,
 } from '../sim/worldObstacles';
 import { createWaterBumpTexture } from './textures';
 import { SafetyRibHandle, buildSafetyRibModel } from './safetyRibModel';
+import {
+  CommitteeBoatHandle,
+  PinEndRibHandle,
+  buildCommitteeBoatModel,
+  buildPinEndRibModel,
+} from './committeeBoats';
 
 interface WakeParticle {
   x: number;
@@ -92,8 +100,11 @@ export class OceanEnvironment {
     uWaveHeight: { value: number };
     uCenterXZ: { value: THREE.Vector2 };
   };
-  private readonly markMeshes: THREE.Group[] = [];
+  private readonly markMeshes: Array<{ group: THREE.Group; markIndex: number }> = [];
   private readonly activeMarkHalo: THREE.Mesh;
+  private readonly pinBuoyGroup: THREE.Group;
+  private readonly startFinishLineGroup: THREE.Group;
+  private readonly startFinishLineMat: THREE.MeshBasicMaterial;
   private readonly wakeInstanced: THREE.InstancedMesh;
   private readonly wakePool: WakeParticle[] = [];
   private wakeCursor = 0;
@@ -106,6 +117,8 @@ export class OceanEnvironment {
   private readonly clouds: CloudCluster[] = [];
   private readonly seagulls: SeagullActor[] = [];
   private safetyRib!: SafetyRibHandle;
+  private committeeBoat!: CommitteeBoatHandle;
+  private pinEndRib!: PinEndRibHandle;
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly disposables: Array<{ dispose: () => void }> = [];
@@ -409,7 +422,9 @@ export class OceanEnvironment {
     const whiteBandMat = new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.45 });
     this.disposables.push(buoyBaseGeo, buoyBodyGeo, buoyTopGeo, buoyBandGeo, darkRubberMat, whiteBandMat);
 
-    for (const mark of COURSE_MARKS) {
+    for (let i = 0; i < COURSE_MARKS.length; i++) {
+      const mark = COURSE_MARKS[i];
+      if (mark.id === 'finish') continue;
       const group = new THREE.Group();
       const bodyMat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(mark.colorHex),
@@ -431,8 +446,65 @@ export class OceanEnvironment {
       group.add(base, body, dome, band);
       group.position.set(mark.x, 0, mark.z);
       scene.add(group);
-      this.markMeshes.push(group);
+      this.markMeshes.push({ group, markIndex: i });
     }
+
+    // Port-End Orange Start/Finish Pin Buoy
+    this.pinBuoyGroup = new THREE.Group();
+    const pinMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.34, metalness: 0.05 });
+    const pinBase = new THREE.Mesh(buoyBaseGeo, darkRubberMat);
+    pinBase.position.y = 0.06;
+    pinBase.scale.setScalar(0.88);
+    const pinBody = new THREE.Mesh(buoyBodyGeo, pinMat);
+    pinBody.position.y = 1.25;
+    pinBody.scale.setScalar(0.88);
+    pinBody.castShadow = true;
+    const pinDome = new THREE.Mesh(buoyTopGeo, pinMat);
+    pinDome.position.y = 2.28;
+    pinDome.scale.setScalar(0.88);
+    const pinBand = new THREE.Mesh(buoyBandGeo, whiteBandMat);
+    pinBand.position.y = 1.38;
+    pinBand.scale.setScalar(0.89);
+    this.pinBuoyGroup.add(pinBase, pinBody, pinDome, pinBand);
+    this.pinBuoyGroup.position.set(START_FINISH_LINE.pinX, 0, START_FINISH_LINE.pinZ);
+    scene.add(this.pinBuoyGroup);
+    this.disposables.push(pinMat);
+
+    // Subtle Dashed Water-Surface Start/Finish Sightline (between Pin Buoy and Committee Boat)
+    this.startFinishLineGroup = new THREE.Group();
+    const lineCanvas = document.createElement('canvas');
+    lineCanvas.width = 512;
+    lineCanvas.height = 32;
+    const lctx = lineCanvas.getContext('2d');
+    if (lctx) {
+      lctx.clearRect(0, 0, 512, 32);
+      for (let x = 0; x < 512; x += 32) {
+        lctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+        lctx.fillRect(x, 8, 18, 16);
+      }
+    }
+    const lineTex = new THREE.CanvasTexture(lineCanvas);
+    lineTex.colorSpace = THREE.SRGBColorSpace;
+    lineTex.wrapS = THREE.RepeatWrapping;
+    lineTex.repeat.set(16, 1);
+    const lineSpan = START_FINISH_LINE.committeeX - START_FINISH_LINE.pinX;
+    const lineGeo = new THREE.PlaneGeometry(lineSpan, 0.72);
+    lineGeo.rotateX(-Math.PI / 2);
+    this.startFinishLineMat = new THREE.MeshBasicMaterial({
+      map: lineTex,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const lineMesh = new THREE.Mesh(lineGeo, this.startFinishLineMat);
+    lineMesh.position.set(
+      (START_FINISH_LINE.pinX + START_FINISH_LINE.committeeX) * 0.5,
+      0.38,
+      START_FINISH_LINE.z,
+    );
+    this.startFinishLineGroup.add(lineMesh);
+    scene.add(this.startFinishLineGroup);
+    this.disposables.push(lineTex, lineGeo, this.startFinishLineMat);
 
     const haloGeo = new THREE.RingGeometry(4.2, 5.1, 32);
     haloGeo.rotateX(-Math.PI / 2);
@@ -449,10 +521,11 @@ export class OceanEnvironment {
     this.disposables.push(haloGeo, haloMat);
 
     // 6. Local Irish Coastal Landmarks (Martello Tower Island + Granite Stone Seawall),
-    // Moody Layered Clouds, Safety Patrol RIB & Coastal Seagulls
+    // Moody Layered Clouds, Safety Patrol RIB, Start/Finish Committee Vessels & Coastal Seagulls
     this.buildLocalCoastalLandmarks(scene);
     this.buildClouds(scene);
     this.buildSafetyRib(scene);
+    this.buildStartFinishVessels(scene, maxAniso);
     this.buildSeagulls(scene);
 
     // 7. Pooled InstancedMesh Wake Foam & Planing Spray (cool misty coastal seafoam)
@@ -701,6 +774,26 @@ export class OceanEnvironment {
   }
 
   /**
+   * Builds the Race Committee Vessel (starboard end) & Orange Pin-End Line RIB (port end).
+   */
+  private buildStartFinishVessels(scene: THREE.Scene, maxAniso: number): void {
+    this.committeeBoat = buildCommitteeBoatModel(maxAniso);
+    this.committeeBoat.group.position.set(COMMITTEE_BOAT_SPEC.x, 0, COMMITTEE_BOAT_SPEC.z);
+    this.committeeBoat.group.rotation.y = -COMMITTEE_BOAT_SPEC.heading;
+    scene.add(this.committeeBoat.group);
+
+    this.pinEndRib = buildPinEndRibModel(maxAniso);
+    this.pinEndRib.group.position.set(PIN_END_RIB_SPEC.x, 0, PIN_END_RIB_SPEC.z);
+    this.pinEndRib.group.rotation.y = -PIN_END_RIB_SPEC.heading;
+    scene.add(this.pinEndRib.group);
+
+    this.disposables.push(
+      { dispose: () => this.committeeBoat.dispose() },
+      { dispose: () => this.pinEndRib.dispose() },
+    );
+  }
+
+  /**
    * Builds 6 articulated coastal seagulls with hinged left/right wing pivots gliding overhead.
    */
   private buildSeagulls(scene: THREE.Scene): void {
@@ -830,21 +923,68 @@ export class OceanEnvironment {
     this.sunLight.target.position.set(state.x, 0, state.z);
     this.sunLight.position.set(state.x - 42, 48, state.z - 52);
 
-    // 2. Bob Regatta Course Marks on the waves
+    // 2. Bob Regatta Course Marks, Pin Buoy & Start/Finish Vessels on the waves
     const buoyRoll = 0.04 + waveH * 0.14;
-    for (let i = 0; i < COURSE_MARKS.length; i++) {
-      const m = COURSE_MARKS[i];
-      const mesh = this.markMeshes[i];
+    for (let i = 0; i < this.markMeshes.length; i++) {
+      const entry = this.markMeshes[i];
+      const m = COURSE_MARKS[entry.markIndex];
       const wh = sampleWaveHeight(m.x, m.z, elapsedSec, waveH);
-      mesh.position.y = wh;
-      mesh.rotation.z = Math.sin(elapsedSec * 1.5 + i * 2) * buoyRoll;
-      mesh.rotation.x = Math.cos(elapsedSec * 1.2 + i) * buoyRoll * 0.85;
+      entry.group.position.y = wh;
+      entry.group.rotation.z = Math.sin(elapsedSec * 1.5 + i * 2) * buoyRoll;
+      entry.group.rotation.x = Math.cos(elapsedSec * 1.2 + i) * buoyRoll * 0.85;
     }
+
+    const isRaceMode = setup.courseMode === 'olympic' || setup.courseMode === 'fleet';
+    this.pinBuoyGroup.visible = isRaceMode;
+    this.committeeBoat.group.visible = isRaceMode;
+    this.pinEndRib.group.visible = isRaceMode;
+
+    if (isRaceMode) {
+      const pinWaveY = sampleWaveHeight(START_FINISH_LINE.pinX, START_FINISH_LINE.pinZ, elapsedSec, waveH);
+      this.pinBuoyGroup.position.y = pinWaveY;
+      this.pinBuoyGroup.rotation.z = Math.sin(elapsedSec * 1.6 + 1.4) * buoyRoll;
+      this.pinBuoyGroup.rotation.x = Math.cos(elapsedSec * 1.3 + 0.6) * buoyRoll * 0.85;
+
+      const cbY = sampleWaveHeight(COMMITTEE_BOAT_SPEC.x, COMMITTEE_BOAT_SPEC.z, elapsedSec, waveH);
+      this.committeeBoat.group.position.y = cbY;
+      this.committeeBoat.update(
+        elapsedSec,
+        waveH,
+        windRad,
+        {
+          classFlagUp: state.classFlagUp,
+          prepFlagUp: state.prepFlagUp,
+          finishFlagUp: state.finishFlagUp,
+        },
+        dt,
+      );
+
+      const pinRibY = sampleWaveHeight(PIN_END_RIB_SPEC.x, PIN_END_RIB_SPEC.z, elapsedSec, waveH);
+      this.pinEndRib.group.position.y = pinRibY;
+      this.pinEndRib.update(elapsedSec, waveH, windRad);
+
+      const showLine =
+        state.racePhase === 'prestart' || state.isOcs || state.finishFlagUp || state.raceElapsedSec < 12;
+      this.startFinishLineGroup.visible = showLine;
+      if (showLine) {
+        this.startFinishLineGroup.position.y =
+          sampleWaveHeight(START_FINISH_LINE.midX, START_FINISH_LINE.z, elapsedSec, waveH) * 0.35;
+        this.startFinishLineMat.color.setHex(
+          state.isOcs ? 0xef4444 : state.finishFlagUp ? 0x38bdf8 : 0xf8fafc,
+        );
+      }
+    } else {
+      this.startFinishLineGroup.visible = false;
+    }
+
     const activeMark = COURSE_MARKS[state.activeMarkIndex];
-    if (activeMark) {
+    if (activeMark && activeMark.id !== 'finish') {
+      this.activeMarkHalo.visible = true;
       const awh = sampleWaveHeight(activeMark.x, activeMark.z, elapsedSec, waveH);
       this.activeMarkHalo.position.set(activeMark.x, awh + 0.16, activeMark.z);
       this.activeMarkHalo.rotation.z = elapsedSec * 0.45;
+    } else {
+      this.activeMarkHalo.visible = false;
     }
 
     // 3. Drift 3D Clouds gently downwind across the sky

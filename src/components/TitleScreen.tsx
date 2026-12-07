@@ -14,6 +14,7 @@ import {
   CourseMode,
   DINGHY_RIG_SPECS,
   DinghyRigClass,
+  SailorGender,
   SailorSetup,
 } from '../sim/dinghyTypes';
 import { computeMaxHikingLeverM, computeMaxSailorRightingMomentNm } from '../sim/dinghyPhysics';
@@ -184,6 +185,44 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
                   <div className="text-[10px] font-mono-num text-slate-300 whitespace-nowrap">
                     ({spec.shortLabel})
                   </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Sailor Gender Toggle */}
+        <section aria-label="Sailor Selection" className="flex flex-col gap-1">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[11px] font-semibold tracking-wider uppercase text-slate-300">
+              Sailor
+            </span>
+            <span className="text-[10px] text-sky-300/90">
+              {setup.rigClass === 'RIG576' ? '5.76m² Olympic Women' : '~60% Women in Class'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { id: 'female', label: 'Female' },
+                { id: 'male', label: 'Male' },
+              ] as Array<{ id: SailorGender; label: string }>
+            ).map((g) => {
+              const selected = setup.gender === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  data-testid={`title-gender-${g.id}`}
+                  aria-pressed={selected}
+                  onClick={() => onSetupChange({ ...setup, gender: g.id })}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                    selected
+                      ? 'bg-[#12314f] border-sky-400 text-white'
+                      : 'bg-[#0b1b2c]/90 border-slate-700/70 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {g.label}
                 </button>
               );
             })}

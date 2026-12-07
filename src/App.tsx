@@ -21,11 +21,13 @@ import {
   GamePhase,
   RaceStanding,
   RigControls,
+  SafetyDriverId,
   SailorSetup,
 } from './sim/dinghyTypes';
 import {
   createEmptyInputs,
   createInitialBoatState,
+  jumpStartCountdown,
   rightCapsizedBoat,
 } from './sim/dinghyPhysics';
 import { computeFleetStandings, createFleetCompetitors } from './sim/fleetAi';
@@ -39,6 +41,7 @@ import { ArcadeCutsceneModal } from './components/ArcadeCutsceneModal';
 
 const DEFAULT_SETUP: SailorSetup = {
   rigClass: 'RIG576',
+  gender: 'female',
   weightKg: 72,
   heightCm: 178,
   baseWindKnots: 14,
@@ -49,6 +52,47 @@ const DEFAULT_SETUP: SailorSetup = {
 };
 
 const CAMERA_ORDER: CameraMode[] = ['chase', 'firstPerson', 'helm', 'tactical', 'orbit', 'safetyRib'];
+
+function getInitialSetup(): SailorSetup {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const genderParam = params.get('gender');
+    const courseParam = params.get('course');
+    return {
+      ...DEFAULT_SETUP,
+      gender: genderParam === 'male' ? 'male' : DEFAULT_SETUP.gender,
+      courseMode:
+        courseParam === 'practice' || courseParam === 'olympic' || courseParam === 'fleet'
+          ? courseParam
+          : DEFAULT_SETUP.courseMode,
+    };
+  }
+  return DEFAULT_SETUP;
+}
+
+function getInitialCamera(): CameraMode {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const cam = params.get('cam') as CameraMode | null;
+    if (cam && CAMERA_ORDER.includes(cam)) return cam;
+  }
+  return 'chase';
+}
+
+function createBootBoatState(initSetup: SailorSetup): BoatState {
+  const s = createInitialBoatState(initSetup);
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const startSecRaw = params.get('startsec');
+    if (startSecRaw !== null && initSetup.courseMode !== 'practice') {
+      const parsed = Number(startSecRaw);
+      if (Number.isFinite(parsed)) {
+        jumpStartCountdown(s, parsed);
+      }
+    }
+  }
+  return s;
+}
 
 function getInitialPhase(): GamePhase {
   if (typeof window !== 'undefined') {
@@ -64,12 +108,16 @@ function getInitialCutscene(): ArcadeCutsceneEvent | null {
     if (params.get('autostart') === '1') {
       const c = params.get('cutscene');
       if (c === 'rocks' || c === 'safetyRib' || c === 'capsize') {
+        const d = params.get('driver');
+        const driverId: SafetyDriverId =
+          d === 'veteran' || d === 'lady' || d === 'rugged' ? d : 'lady';
         return {
           type: c,
           normalX: 0,
           normalZ: 1,
           obstacleLabel: c === 'rocks' ? 'Granite Skerry' : c === 'safetyRib' ? 'Safety RIB' : null,
           hitCount: 1,
+          driverId,
         };
       }
     }
@@ -77,30 +125,43 @@ function getInitialCutscene(): ArcadeCutsceneEvent | null {
   return null;
 }
 
+function getInitialGybeSnag(): boolean {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' && (params.get('gybesnag') === '1' || params.get('cutscene') === 'gybeSnag')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function App() {
-  const [setup, setSetup] = useState<SailorSetup>(DEFAULT_SETUP);
+  const [setup, setSetup] = useState<SailorSetup>(getInitialSetup);
   const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [cameraMode, setCameraMode] = useState<CameraMode>(getInitialCamera);
   const [muted, setMuted] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [compassVisible, setCompassVisible] = useState(true);
+  const [countdownScale, setCountdownScale] = useState<1 | 5>(1);
   const [customWindRefDeg, setCustomWindRefDeg] = useState<number | null>(null);
   const [shiftHistory, setShiftHistory] = useState<number[]>([0]);
-  const [hudState, setHudState] = useState<BoatState>(() => createInitialBoatState(DEFAULT_SETUP));
+  const [hudState, setHudState] = useState<BoatState>(() => createBootBoatState(getInitialSetup()));
   const [standings, setStandings] = useState<RaceStanding[]>([]);
   const [activeCutscene, setActiveCutscene] = useState<ArcadeCutsceneEvent | null>(getInitialCutscene);
+  const [gybeSnagActive, setGybeSnagActive] = useState<boolean>(getInitialGybeSnag);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<DinghySceneController | null>(null);
-  const stateRef = useRef<BoatState>(createInitialBoatState(DEFAULT_SETUP));
-  const competitorsRef = useRef<FleetCompetitor[]>(createFleetCompetitors(DEFAULT_SETUP));
-  const setupRef = useRef<SailorSetup>(DEFAULT_SETUP);
+  const stateRef = useRef<BoatState>(createBootBoatState(setup));
+  const competitorsRef = useRef<FleetCompetitor[]>(createFleetCompetitors(setup));
+  const setupRef = useRef<SailorSetup>(setup);
   const inputsRef = useRef<ControlInputs>(createEmptyInputs());
   const phaseRef = useRef<GamePhase>(phase);
   const cameraModeRef = useRef<CameraMode>(cameraMode);
   const cutsceneActiveRef = useRef<boolean>(activeCutscene !== null);
   const activeCutsceneRef = useRef<ArcadeCutsceneEvent | null>(activeCutscene);
+  const gybeSnagActiveRef = useRef<boolean>(gybeSnagActive);
   const customWindRef = useRef<number | null>(null);
   const lastShiftSampleSecRef = useRef<number>(-99);
 
@@ -121,6 +182,10 @@ export default function App() {
     activeCutsceneRef.current = activeCutscene;
     cutsceneActiveRef.current = activeCutscene !== null;
   }, [activeCutscene]);
+
+  useEffect(() => {
+    gybeSnagActiveRef.current = gybeSnagActive;
+  }, [gybeSnagActive]);
 
   const clearInputs = useCallback(() => {
     const inp = inputsRef.current;
@@ -151,6 +216,10 @@ export default function App() {
     activeCutsceneRef.current = null;
     cutsceneActiveRef.current = false;
     setActiveCutscene(null);
+    gybeSnagActiveRef.current = false;
+    setGybeSnagActive(false);
+    setCountdownScale(1);
+    controllerRef.current?.setCountdownScale(1);
     customWindRef.current = null;
     setCustomWindRefDeg(null);
     lastShiftSampleSecRef.current = -99;
@@ -269,6 +338,19 @@ export default function App() {
     });
   }, [clearInputs]);
 
+  const handleClearGybeSnag = useCallback(() => {
+    controllerRef.current?.recoverFromGybeSnag();
+    gybeSnagActiveRef.current = false;
+    setGybeSnagActive(false);
+    setHudState({
+      ...stateRef.current,
+      controls: { ...stateRef.current.controls },
+      autoTrim: { ...stateRef.current.autoTrim },
+      recommendedTrim: { ...stateRef.current.recommendedTrim },
+      body: { ...stateRef.current.body },
+    });
+  }, []);
+
   const handleControlChange = useCallback(<K extends keyof RigControls>(key: K, val: number) => {
     stateRef.current.controls[key] = val;
     if (key === 'vang') stateRef.current.autoTrim.vang = false;
@@ -341,6 +423,23 @@ export default function App() {
     setShiftHistory([0]);
   }, []);
 
+  const handleSetCountdownScale = useCallback((scale: 1 | 5) => {
+    setCountdownScale(scale);
+    controllerRef.current?.setCountdownScale(scale);
+  }, []);
+
+  const handleJumpStartCountdown = useCallback((targetSec: number) => {
+    setCountdownScale(1);
+    controllerRef.current?.jumpToCountdown(targetSec);
+    setHudState({
+      ...stateRef.current,
+      controls: { ...stateRef.current.controls },
+      autoTrim: { ...stateRef.current.autoTrim },
+      recommendedTrim: { ...stateRef.current.recommendedTrim },
+      body: { ...stateRef.current.body },
+    });
+  }, []);
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -352,6 +451,9 @@ export default function App() {
         onHudUpdate: (snapshot, nextStandings) => {
           setHudState(snapshot);
           setStandings(nextStandings);
+          if (snapshot.racePhase !== 'prestart') {
+            setCountdownScale(1);
+          }
           if (snapshot.sessionTimeSec - lastShiftSampleSecRef.current >= 0.85) {
             lastShiftSampleSecRef.current = snapshot.sessionTimeSec;
             const refDir = customWindRef.current ?? setupRef.current.baseWindDirDeg;
@@ -371,9 +473,15 @@ export default function App() {
         },
         onArcadeCutscene: (event) => {
           clearInputs();
+          gybeSnagActiveRef.current = false;
+          setGybeSnagActive(false);
           activeCutsceneRef.current = event;
           cutsceneActiveRef.current = true;
           setActiveCutscene(event);
+        },
+        onGybeSnag: () => {
+          gybeSnagActiveRef.current = true;
+          setGybeSnagActive(true);
         },
       },
     );
@@ -491,7 +599,11 @@ export default function App() {
       }
       if (e.code === 'Space') {
         e.preventDefault();
-        handleBodyChange(0, 0);
+        if (gybeSnagActiveRef.current) {
+          handleClearGybeSnag();
+        } else {
+          handleBodyChange(0, 0);
+        }
         return;
       }
 
@@ -499,6 +611,9 @@ export default function App() {
       if (inputField) {
         if (e.code.startsWith('Arrow')) e.preventDefault();
         inputsRef.current[inputField] = true;
+        if (inputField === 'sheetIn' && gybeSnagActiveRef.current) {
+          handleClearGybeSnag();
+        }
         if (inputField === 'vangTighten' || inputField === 'vangEase') {
           stateRef.current.autoTrim.vang = false;
         } else if (inputField === 'downhaulTighten' || inputField === 'downhaulEase') {
@@ -534,6 +649,7 @@ export default function App() {
   }, [
     clearInputs,
     handleBodyChange,
+    handleClearGybeSnag,
     handleCycleCamera,
     handleLaunch,
     handlePause,
@@ -570,9 +686,13 @@ export default function App() {
           setupOpen={setupOpen}
           compassVisible={compassVisible}
           hideCapsizePrompt={activeCutscene !== null}
+          gybeSnagActive={gybeSnagActive}
           referenceWindDirDeg={customWindRefDeg ?? setup.baseWindDirDeg}
           hasCustomRef={customWindRefDeg !== null}
           shiftHistory={shiftHistory}
+          countdownScale={countdownScale}
+          onSetCountdownScale={handleSetCountdownScale}
+          onJumpStartCountdown={handleJumpStartCountdown}
           onToggleCompass={() => setCompassVisible((v) => !v)}
           onSetCustomRef={handleSetCustomRef}
           onResetRef={handleResetRef}
@@ -582,6 +702,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onPause={handlePause}
           onRightBoat={handleRightBoat}
+          onClearGybeSnag={handleClearGybeSnag}
           onSetupChange={handleSetupChange}
           onControlChange={handleControlChange}
           onToggleAutoTrim={handleToggleAutoTrim}

@@ -19,6 +19,7 @@ import {
   DINGHY_RIG_SPECS,
   PointOfSail,
   RecommendedTrim,
+  Rule26SignalEvent,
   SailorSetup,
 } from './dinghyTypes';
 import { sampleWaveSlope } from './waveField';
@@ -31,22 +32,38 @@ export const AIR_DENSITY = 1.225;
 export const GRAVITY = 9.81;
 
 /**
- * Three-mark coastal regatta triangle buoys (wind from North, -Z):
- * Mark 1 (Windward) -> Mark 2 (Gybe Wing) -> Mark 3 (Leeward / Finish Pin).
+ * Start & Finish Line coordinates (East-West line at z = 98m, perpendicular to North wind):
+ * Port Pin Buoy (-42, 98), Pin-End RIB (-50, 99), Starboard Committee Vessel bow (38, 98).
+ */
+export const START_FINISH_LINE = {
+  z: 98,
+  pinX: -42,
+  pinZ: 98,
+  pinRibX: -50,
+  pinRibZ: 99,
+  committeeX: 38,
+  committeeZ: 98,
+  midX: -2,
+} as const;
+
+/**
+ * Coastal regatta triangle buoys + Start/Finish line center target (wind from North, -Z):
+ * Mark 1 (Windward) -> Mark 2 (Gybe Wing) -> Mark 3 (Leeward) -> Start/Finish Line.
  */
 export const COURSE_MARKS: CourseMark[] = [
   { id: 'windward', name: 'Mark 1 · Windward', x: -12, z: -135, colorHex: '#f97316', radius: 14 },
   { id: 'wing', name: 'Mark 2 · Wing Gybe', x: 130, z: -32, colorHex: '#eab308', radius: 14 },
-  { id: 'leeward', name: 'Mark 3 · Leeward', x: -6, z: 75, colorHex: '#f97316', radius: 15 },
+  { id: 'leeward', name: 'Mark 3 · Leeward', x: -6, z: 70, colorHex: '#f97316', radius: 15 },
+  { id: 'finish', name: 'Finish Line', x: START_FINISH_LINE.midX, z: START_FINISH_LINE.z, colorHex: '#38bdf8', radius: 42 },
 ];
 
-/** Classic 5-leg Olympic Triangle (Triangle + Windward-Leeward Sausage): 1 -> 2 -> 3 -> 1 -> 3 (Finish) */
+/** Classic 5-leg Olympic Triangle (Triangle + Windward-Leeward Sausage): 1 -> 2 -> 3 -> 1 -> Finish Line */
 export const OLYMPIC_TRIANGLE_LEGS: CourseLeg[] = [
   { markIndex: 0, label: 'Leg 1/5 · Windward Beat' },
   { markIndex: 1, label: 'Leg 2/5 · Wing Reach' },
   { markIndex: 2, label: 'Leg 3/5 · Broad Reach' },
   { markIndex: 0, label: 'Leg 4/5 · Final Beat' },
-  { markIndex: 2, label: 'Leg 5/5 · Run to Finish' },
+  { markIndex: 3, label: 'Leg 5/5 · Run to Finish' },
 ];
 
 /** Endless 3-mark Practice loop */
@@ -207,10 +224,11 @@ export function createInitialBoatState(
   const legs = getCourseLegs(setup.courseMode);
   const firstLeg = legs[0];
   const mark0 = COURSE_MARKS[firstLeg.markIndex];
+  const isRaceMode = setup.courseMode === 'olympic' || setup.courseMode === 'fleet';
 
-  // Clean starboard close-hauled/close-reach start just below the start line
-  const spawnX = spawnOverride?.x ?? 18;
-  const spawnZ = spawnOverride?.z ?? 52;
+  // In Olympic / Fleet racing, spawn leeward of the start line (z = 98) during the 5-minute Rule 26 sequence
+  const spawnX = spawnOverride?.x ?? (isRaceMode ? 16 : 18);
+  const spawnZ = spawnOverride?.z ?? (isRaceMode ? 114 : 52);
   const heading = spawnOverride?.headingRad ?? (312 * Math.PI) / 180;
   const initialSpeedMs = clamp(setup.baseWindKnots * 0.24, 2.0, 4.2);
   const vx = Math.sin(heading) * initialSpeedMs;
@@ -280,6 +298,16 @@ export function createInitialBoatState(
     activeMarkIndex: firstLeg.markIndex,
     marksRounded: 0,
     lapsCompleted: 0,
+    racePhase: isRaceMode ? 'prestart' : 'racing',
+    startCountdownSec: isRaceMode ? 300 : 0,
+    raceElapsedSec: 0,
+    isOcs: false,
+    classFlagUp: isRaceMode,
+    prepFlagUp: false,
+    finishFlagUp: false,
+    lastRule26SignalId: null,
+    lastRule26Label: isRaceMode ? '5:00 Warning · Class Flag UP' : null,
+    startLineDistM: spawnZ - START_FINISH_LINE.z,
     raceFinished: false,
     raceFinishTimeSec: null,
     raceRank: 1,
@@ -290,7 +318,208 @@ export function createInitialBoatState(
     bearingToMarkDeg: normalizeDeg360((Math.atan2(dx, -dz) * 180) / Math.PI),
     lastTackSide: 1,
     rollTackPulse: 0,
+    prevBoomSide: -1,
+    sheetTugTimerSec: 0,
   };
+}
+
+export interface StepPhysicsResult extends CollisionCheckResult {
+  hitGybeSnag: boolean;
+  rule26Signal: Rule26SignalEvent | null;
+  crossedFinish: boolean;
+}
+
+function isBoatOnCourseSide(state: BoatState): boolean {
+  return (
+    state.z < START_FINISH_LINE.z &&
+    state.x >= START_FINISH_LINE.pinX - 12 &&
+    state.x <= START_FINISH_LINE.committeeX + 12
+  );
+}
+
+/**
+ * Jumps or fast-forwards the RRS Rule 26 countdown cleanly to `targetSec` (e.g. 15s or 0s)
+ * and synchronizes Committee Boat signal flags & starting gun state.
+ */
+export function jumpStartCountdown(state: BoatState, targetSec: number): Rule26SignalEvent | null {
+  const clamped = clamp(targetSec, 0, 300);
+  state.startCountdownSec = clamped;
+  state.startLineDistM = state.z - START_FINISH_LINE.z;
+
+  if (clamped > 240) {
+    state.racePhase = 'prestart';
+    state.classFlagUp = true;
+    state.prepFlagUp = false;
+    state.lastRule26SignalId = 'warning_5';
+    state.lastRule26Label = '5:00 Warning · Class Flag UP';
+    return null;
+  }
+  if (clamped > 60) {
+    state.racePhase = 'prestart';
+    state.classFlagUp = true;
+    state.prepFlagUp = true;
+    state.lastRule26SignalId = 'prep_4';
+    state.lastRule26Label = '4:00 Prep · P Flag UP';
+    return null;
+  }
+  if (clamped > 0) {
+    state.racePhase = 'prestart';
+    state.classFlagUp = true;
+    state.prepFlagUp = false;
+    state.lastRule26SignalId = 'one_min_1';
+    state.lastRule26Label = '1:00 One-Min · P Flag DOWN';
+    return null;
+  }
+
+  // Starting gun at 0:00
+  state.racePhase = 'racing';
+  state.raceElapsedSec = 0;
+  state.classFlagUp = false;
+  state.prepFlagUp = false;
+  if (isBoatOnCourseSide(state)) {
+    state.isOcs = true;
+    state.lastRule26SignalId = 'ocs_recall';
+    state.lastRule26Label = 'OCS · Over Early! Dip Below Line';
+    return {
+      id: 'ocs_recall',
+      label: 'OCS · Over Early! Dip Below Line',
+      sound: 'recall',
+      classFlagUp: false,
+      prepFlagUp: false,
+      finishFlagUp: state.finishFlagUp,
+    };
+  }
+  state.isOcs = false;
+  state.lastRule26SignalId = 'start_0';
+  state.lastRule26Label = '0:00 START · Class Flag DOWN';
+  return {
+    id: 'start_0',
+    label: '0:00 START · Class Flag DOWN',
+    sound: 'short',
+    classFlagUp: false,
+    prepFlagUp: false,
+    finishFlagUp: state.finishFlagUp,
+  };
+}
+
+function advanceRule26Sequence(state: BoatState, mode: CourseMode, dt: number): Rule26SignalEvent | null {
+  state.startLineDistM = state.z - START_FINISH_LINE.z;
+
+  if (mode === 'practice') {
+    state.racePhase = 'racing';
+    state.startCountdownSec = 0;
+    state.classFlagUp = false;
+    state.prepFlagUp = false;
+    state.finishFlagUp = false;
+    state.isOcs = false;
+    state.raceElapsedSec += dt;
+    return null;
+  }
+
+  if (state.racePhase === 'finished') {
+    return null;
+  }
+
+  if (state.racePhase === 'prestart') {
+    // Emit initial 5:00 Warning signal horn on first active play step
+    if (state.lastRule26SignalId === null && state.startCountdownSec > 295) {
+      state.classFlagUp = true;
+      state.prepFlagUp = false;
+      state.lastRule26SignalId = 'warning_5';
+      state.lastRule26Label = '5:00 Warning · Class Flag UP';
+      return {
+        id: 'warning_5',
+        label: '5:00 Warning · Class Flag UP',
+        sound: 'short',
+        classFlagUp: true,
+        prepFlagUp: false,
+        finishFlagUp: false,
+      };
+    }
+
+    const prevCd = state.startCountdownSec;
+    state.startCountdownSec = Math.max(0, prevCd - dt);
+
+    if (prevCd > 240 && state.startCountdownSec <= 240) {
+      state.classFlagUp = true;
+      state.prepFlagUp = true;
+      state.lastRule26SignalId = 'prep_4';
+      state.lastRule26Label = '4:00 Prep · P Flag UP';
+      return {
+        id: 'prep_4',
+        label: '4:00 Prep · P Flag UP',
+        sound: 'short',
+        classFlagUp: true,
+        prepFlagUp: true,
+        finishFlagUp: false,
+      };
+    }
+
+    if (prevCd > 60 && state.startCountdownSec <= 60) {
+      state.classFlagUp = true;
+      state.prepFlagUp = false;
+      state.lastRule26SignalId = 'one_min_1';
+      state.lastRule26Label = '1:00 One-Min · P Flag DOWN';
+      return {
+        id: 'one_min_1',
+        label: '1:00 One-Min · P Flag DOWN',
+        sound: 'long',
+        classFlagUp: true,
+        prepFlagUp: false,
+        finishFlagUp: false,
+      };
+    }
+
+    if (prevCd > 0 && state.startCountdownSec <= 0) {
+      state.racePhase = 'racing';
+      state.raceElapsedSec = 0;
+      state.classFlagUp = false;
+      state.prepFlagUp = false;
+      if (isBoatOnCourseSide(state)) {
+        state.isOcs = true;
+        state.lastRule26SignalId = 'ocs_recall';
+        state.lastRule26Label = 'OCS · Over Early! Dip Below Line';
+        return {
+          id: 'ocs_recall',
+          label: 'OCS · Over Early! Dip Below Line',
+          sound: 'recall',
+          classFlagUp: false,
+          prepFlagUp: false,
+          finishFlagUp: false,
+        };
+      }
+      state.isOcs = false;
+      state.lastRule26SignalId = 'start_0';
+      state.lastRule26Label = '0:00 START · Class Flag DOWN';
+      return {
+        id: 'start_0',
+        label: '0:00 START · Class Flag DOWN',
+        sound: 'short',
+        classFlagUp: false,
+        prepFlagUp: false,
+        finishFlagUp: false,
+      };
+    }
+    return null;
+  }
+
+  // Racing phase
+  state.raceElapsedSec += dt;
+  if (state.isOcs && state.z >= START_FINISH_LINE.z + 1.5) {
+    state.isOcs = false;
+    state.lastRule26Label = 'OCS Cleared · Racing!';
+  }
+  return null;
+}
+
+/** Clears a transom-corner mainsheet snag after a slack gybe */
+export function clearGybeSnag(state: BoatState): void {
+  state.controls.mainsheet = Math.max(state.controls.mainsheet, 0.38);
+  state.sheetTugTimerSec = 1.6;
+  state.prevBoomSide = state.boomAngle >= 0 ? 1 : -1;
+  state.yawRate = 0;
+  state.vx *= 0.65;
+  state.vz *= 0.65;
 }
 
 /** Right a capsized dinghy smoothly */
@@ -324,7 +553,7 @@ export function stepDinghyPhysics(
     performanceScale?: number;
     worldTimeSec?: number;
   },
-): CollisionCheckResult {
+): StepPhysicsResult {
   const dt = clamp(rawDt, 0.001, 0.05);
   const enableDynamicWind = options?.enableDynamicWind ?? true;
   const autoDemoPilot = options?.autoDemoPilot ?? false;
@@ -332,7 +561,10 @@ export function stepDinghyPhysics(
   const worldTimeSec = options?.worldTimeSec ?? state.sessionTimeSec;
 
   state.sessionTimeSec += dt;
+  state.sheetTugTimerSec = Math.max(0, state.sheetTugTimerSec - dt);
+  const prevZ = state.z;
   const rig = DINGHY_RIG_SPECS[setup.rigClass];
+  const rule26Signal = autoDemoPilot ? null : advanceRule26Sequence(state, setup.courseMode, dt);
 
   // 1. Sample true wind
   const wind = sampleTrueWind(setup, state.x, state.z, state.sessionTimeSec, enableDynamicWind);
@@ -378,8 +610,12 @@ export function stepDinghyPhysics(
     const lineRate = 0.5;
     const boardRate = 0.52;
 
+    const prevMainsheet = state.controls.mainsheet;
     if (inputs.sheetIn) state.controls.mainsheet = clamp(state.controls.mainsheet + sheetRate * dt, 0, 1);
     if (inputs.sheetEase) state.controls.mainsheet = clamp(state.controls.mainsheet - sheetRate * dt, 0, 1);
+    if (inputs.sheetIn || state.controls.mainsheet - prevMainsheet > 0.002) {
+      state.sheetTugTimerSec = 1.45;
+    }
 
     if (inputs.vangTighten) state.controls.vang = clamp(state.controls.vang + lineRate * dt, 0, 1);
     if (inputs.vangEase) state.controls.vang = clamp(state.controls.vang - lineRate * dt, 0, 1);
@@ -492,6 +728,27 @@ export function stepDinghyPhysics(
   const boomResponse = 5.6 + windLoadFactor * 4.2;
   state.boomAngle += (targetBoomAngle - state.boomAngle) * Math.min(1, dt * boomResponse);
 
+  const newBoomSide = state.boomAngle >= 0 ? 1 : -1;
+  const boomFlipped = state.prevBoomSide !== 0 && newBoomSide !== state.prevBoomSide;
+  state.prevBoomSide = newBoomSide;
+
+  let hitGybeSnag = false;
+  if (
+    boomFlipped &&
+    absTwaDeg > 130 &&
+    state.forwardSpeedMs > 1.7 &&
+    wind.windKnots >= 8.5 &&
+    !autoDemoPilot &&
+    !inputs.sheetIn &&
+    mainsheet < 0.36 &&
+    state.sheetTugTimerSec <= 0
+  ) {
+    hitGybeSnag = true;
+    state.yawRate += newBoomSide * 0.65;
+    state.vx *= 0.85;
+    state.vz *= 0.85;
+  }
+
   // 6. Capsize early exit
   if (state.isCapsized) {
     state.capsizeDurationSec += dt;
@@ -509,8 +766,8 @@ export function stepDinghyPhysics(
     state.forwardSpeedMs = state.vx * fwdX + state.vz * fwdZ;
     state.speedKnots = Math.hypot(state.vx, state.vz) * KNOTS_PER_MS;
     state.vmgKnots = 0;
-    updateCourseProgress(state, setup.courseMode);
-    return capsizeCol;
+    const crossedFinish = updateCourseProgress(state, setup.courseMode, prevZ);
+    return { ...capsizeCol, hitGybeSnag: false, rule26Signal, crossedFinish };
   }
   state.capsizeDurationSec = 0;
 
@@ -775,11 +1032,11 @@ export function stepDinghyPhysics(
   const vmgMs = state.vx * Math.sin(wind.windDirRad) + state.vz * -Math.cos(wind.windDirRad);
   state.vmgKnots = vmgMs * KNOTS_PER_MS;
 
-  updateCourseProgress(state, setup.courseMode);
-  return collisionResult;
+  const crossedFinish = updateCourseProgress(state, setup.courseMode, prevZ);
+  return { ...collisionResult, hitGybeSnag, rule26Signal, crossedFinish };
 }
 
-function updateCourseProgress(state: BoatState, mode: CourseMode): void {
+function updateCourseProgress(state: BoatState, mode: CourseMode, prevZ: number): boolean {
   const legs = getCourseLegs(mode);
   state.totalLegs = legs.length;
   const safeLegIdx = clamp(state.activeLegIndex, 0, legs.length - 1);
@@ -788,16 +1045,38 @@ function updateCourseProgress(state: BoatState, mode: CourseMode): void {
   state.activeLegLabel = state.raceFinished ? 'Finished' : leg.label;
 
   const mark = COURSE_MARKS[leg.markIndex];
-  if (!mark) return;
+  if (!mark) return false;
   const dx = mark.x - state.x;
   const dz = mark.z - state.z;
   const dist = Math.hypot(dx, dz);
   state.distanceToMarkM = dist;
   state.bearingToMarkDeg = normalizeDeg360((Math.atan2(dx, -dz) * 180) / Math.PI);
+  state.startLineDistM = state.z - START_FINISH_LINE.z;
 
-  if (state.raceFinished) return;
+  if (state.raceFinished) return false;
 
-  if (dist <= mark.radius) {
+  // Raise Finish Flag on Committee Boat during the final leg to the Finish Line
+  state.finishFlagUp = mode !== 'practice' && state.racePhase === 'racing' && safeLegIdx === legs.length - 1;
+
+  // Do not round marks during pre-start sequence or while OCS (must dip below line first!)
+  if (mode !== 'practice' && (state.racePhase !== 'racing' || state.isOcs)) {
+    return false;
+  }
+
+  let rounded = false;
+  if (mode !== 'practice' && safeLegIdx === legs.length - 1) {
+    // Finish line gate between Port Pin Buoy (-42, 98) and Committee Vessel (38, 98)
+    const inGateX =
+      state.x >= START_FINISH_LINE.pinX - 8 && state.x <= START_FINISH_LINE.committeeX + 8;
+    const crossedDownwind = prevZ < START_FINISH_LINE.z && state.z >= START_FINISH_LINE.z;
+    const withinLineBand = Math.abs(state.z - START_FINISH_LINE.z) <= 5;
+    rounded = inGateX && (crossedDownwind || withinLineBand);
+  } else {
+    rounded = dist <= mark.radius;
+  }
+
+  let crossedFinish = false;
+  if (rounded) {
     state.marksRounded += 1;
     if (mode === 'practice') {
       state.activeLegIndex = (safeLegIdx + 1) % legs.length;
@@ -805,20 +1084,28 @@ function updateCourseProgress(state: BoatState, mode: CourseMode): void {
         state.lapsCompleted += 1;
       }
     } else {
-      // Olympic Triangle & Fleet Race: advance through 5 legs, then finish!
+      // Olympic Triangle & Fleet Race: advance through 5 legs, then cross Finish Line!
       if (safeLegIdx + 1 >= legs.length) {
+        state.racePhase = 'finished';
         state.raceFinished = true;
-        state.raceFinishTimeSec = state.sessionTimeSec;
+        state.raceFinishTimeSec =
+          state.raceElapsedSec > 0 ? state.raceElapsedSec : state.sessionTimeSec;
         state.lapsCompleted += 1;
         state.activeLegLabel = 'Finished';
+        crossedFinish = true;
       } else {
         state.activeLegIndex = safeLegIdx + 1;
       }
     }
     const nextLeg = legs[clamp(state.activeLegIndex, 0, legs.length - 1)];
     state.activeMarkIndex = nextLeg.markIndex;
+    state.finishFlagUp =
+      mode !== 'practice' &&
+      state.racePhase === 'racing' &&
+      state.activeLegIndex === legs.length - 1;
     if (!state.raceFinished) {
       state.activeLegLabel = nextLeg.label;
     }
   }
+  return crossedFinish;
 }

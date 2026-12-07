@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import { BoatState, DINGHY_RIG_SPECS, DinghyRigClass, SailorSetup } from '../sim/dinghyTypes';
+import { BoatState, DINGHY_RIG_SPECS, DinghyRigClass, SailorGender, SailorSetup } from '../sim/dinghyTypes';
 import { clamp } from '../sim/dinghyPhysics';
 import { createDeckTexture, createSailTexture } from './textures';
 import { SailorModel } from './sailorModel';
@@ -110,10 +110,23 @@ export class DinghyBoatModel {
   private readonly centreboardMesh: THREE.Mesh;
   private readonly rudderPivot: THREE.Group;
   private readonly tillerExtension: THREE.Mesh;
+  private readonly tillerGrip: THREE.Mesh;
   private readonly boomPivot: THREE.Group;
   private readonly boomTube: THREE.Mesh;
+  private readonly boomMidBlock: THREE.Mesh;
+  private readonly boomEndBlock: THREE.Mesh;
+  private readonly travellerBlockGroup: THREE.Group;
   private readonly vangLineMesh: THREE.Mesh;
-  private readonly mainsheetLineMesh: THREE.Mesh;
+  private readonly sheetCockpitToBoomMesh: THREE.Mesh;
+  private readonly sheetAlongBoomMesh: THREE.Mesh;
+  private readonly sheetBoomDownMesh: THREE.Mesh;
+  private readonly sheetBoomUpMesh: THREE.Mesh;
+  private readonly sheetHandTailMesh: THREE.Mesh;
+  private readonly travLinePortMesh: THREE.Mesh;
+  private readonly travLineStbdMesh: THREE.Mesh;
+  private readonly bridleCleatLegMesh: THREE.Mesh;
+  private readonly bridlePortLegMesh: THREE.Mesh;
+  private readonly bridleStbdLegMesh: THREE.Mesh;
   private readonly mastSegments: THREE.Mesh[] = [];
   private readonly burgeePivot: THREE.Group;
   private readonly bowWindVaneMount: THREE.Group;
@@ -134,7 +147,7 @@ export class DinghyBoatModel {
   constructor(
     initialRigClass: DinghyRigClass,
     maxAnisotropy: number,
-    options?: { sailNumber?: string; pfdColorHex?: string; hullAccentHex?: string },
+    options?: { sailNumber?: string; pfdColorHex?: string; hullAccentHex?: string; gender?: SailorGender },
   ) {
     this.currentRigClass = initialRigClass;
     this.maxAnisotropy = maxAnisotropy;
@@ -191,8 +204,10 @@ export class DinghyBoatModel {
       roughness: 0.92,
       metalness: 0.0,
     });
-    const lineVangMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.8 });
-    const lineSheetMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.8 });
+    const lineVangMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+    const lineSheetMat = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.76, metalness: 0.04 });
+    const lineTravMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.74, metalness: 0.06 });
+    const sheaveSteelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.78 });
     const burgeeMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       roughness: 0.45,
@@ -209,6 +224,8 @@ export class DinghyBoatModel {
       hikingStrapMat,
       lineVangMat,
       lineSheetMat,
+      lineTravMat,
+      sheaveSteelMat,
       burgeeMat,
     );
 
@@ -243,18 +260,22 @@ export class DinghyBoatModel {
     this.hullGroup.add(strapMesh);
     this.disposables.push(strapGeo);
 
-    // Cleat Block & Traveler
+    // Mast-Step Vang / Control Cleat Block & Aft-Deck Transom Bridle Hardware
     const cleatBlockGeo = new THREE.BoxGeometry(0.32, 0.055, 0.14);
     const cleatBlock = new THREE.Mesh(cleatBlockGeo, carbonMat);
     cleatBlock.position.set(0, 0.395, -0.32);
     this.hullGroup.add(cleatBlock);
 
-    const travelerGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.86, 10);
-    travelerGeo.rotateZ(Math.PI / 2);
-    const travelerBar = new THREE.Mesh(travelerGeo, anodizedAluMat);
-    travelerBar.position.set(0, 0.35, 1.88);
-    this.hullGroup.add(travelerBar);
-    this.disposables.push(cleatBlockGeo, travelerGeo);
+    const padEyeGeo = new THREE.BoxGeometry(0.036, 0.024, 0.044);
+    const portPadEye = new THREE.Mesh(padEyeGeo, anodizedAluMat);
+    portPadEye.position.set(-0.41, 0.296, 1.97);
+    const stbdPadEye = new THREE.Mesh(padEyeGeo, anodizedAluMat);
+    stbdPadEye.position.set(0.41, 0.296, 1.97);
+    const fwdTravCleatGeo = new THREE.BoxGeometry(0.044, 0.026, 0.068);
+    const fwdTravCleat = new THREE.Mesh(fwdTravCleatGeo, carbonMat);
+    fwdTravCleat.position.set(0, 0.334, 1.40);
+    this.hullGroup.add(portPadEye, stbdPadEye, fwdTravCleat);
+    this.disposables.push(cleatBlockGeo, padEyeGeo, fwdTravCleatGeo);
 
     // Centreboard Trunk & Animated Foil
     const trunkGeo = new THREE.BoxGeometry(0.09, 0.06, 0.56);
@@ -305,12 +326,18 @@ export class DinghyBoatModel {
     tillerMesh.position.set(0, 0.19, -0.50);
     this.rudderPivot.add(tillerMesh);
 
-    const extGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.92, 8);
-    extGeo.rotateZ(Math.PI / 2);
-    this.tillerExtension = new THREE.Mesh(extGeo, anodizedAluMat);
-    this.tillerExtension.position.set(0.45, 0.22, -0.96);
-    this.rudderPivot.add(this.tillerExtension);
-    this.disposables.push(rudderStockGeo, rudderBladeGeo, tillerGeo, extGeo);
+    const extGeo = new THREE.CylinderGeometry(0.010, 0.012, 1, 8);
+    extGeo.translate(0, 0.5, 0);
+    this.tillerExtension = new THREE.Mesh(extGeo, carbonMat);
+    this.tillerExtension.castShadow = true;
+    this.hullGroup.add(this.tillerExtension);
+
+    const gripGeo = new THREE.CylinderGeometry(0.015, 0.014, 0.22, 8);
+    gripGeo.translate(0, 0.88, 0);
+    this.tillerGrip = new THREE.Mesh(gripGeo, hikingStrapMat);
+    this.tillerExtension.add(this.tillerGrip);
+
+    this.disposables.push(rudderStockGeo, rudderBladeGeo, tillerGeo, extGeo, gripGeo);
 
     // Segmented Bending Mast
     const mastBaseZ = -1.24;
@@ -403,14 +430,76 @@ export class DinghyBoatModel {
     this.boomTube.castShadow = true;
     this.boomPivot.add(this.boomTube);
 
-    const lineGeo = new THREE.CylinderGeometry(0.009, 0.009, 1, 6);
+    // Anodized pulley blocks on centre-boom, aft-boom (sheave + becket), cockpit swivel ratchet & sliding double traveller
+    const blockGeo = new THREE.BoxGeometry(0.034, 0.042, 0.048);
+    const endBlockGeo = new THREE.BoxGeometry(0.036, 0.046, 0.072);
+    this.boomMidBlock = new THREE.Mesh(blockGeo, carbonMat);
+    this.boomPivot.add(this.boomMidBlock);
+    this.boomEndBlock = new THREE.Mesh(endBlockGeo, carbonMat);
+    this.boomPivot.add(this.boomEndBlock);
+
+    this.travellerBlockGroup = new THREE.Group();
+    const travCheekGeo = new THREE.BoxGeometry(0.034, 0.068, 0.044);
+    const travCheekMesh = new THREE.Mesh(travCheekGeo, carbonMat);
+    const travSheaveGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.022, 10);
+    travSheaveGeo.rotateZ(Math.PI / 2);
+    const travLowerSheave = new THREE.Mesh(travSheaveGeo, sheaveSteelMat);
+    travLowerSheave.position.set(0, -0.017, 0);
+    const travUpperSheave = new THREE.Mesh(travSheaveGeo, sheaveSteelMat);
+    travUpperSheave.position.set(0, 0.017, 0);
+    this.travellerBlockGroup.add(travCheekMesh, travLowerSheave, travUpperSheave);
+    this.travellerBlockGroup.position.set(0, 0.355, 1.90);
+    this.hullGroup.add(this.travellerBlockGroup);
+
+    const ratchetGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.06, 10);
+    const cockpitRatchet = new THREE.Mesh(ratchetGeo, carbonMat);
+    cockpitRatchet.position.set(0, 0.395, 0.32);
+    this.hullGroup.add(cockpitRatchet);
+
+    const lineGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 1, 6);
     lineGeo.translate(0, 0.5, 0);
     this.vangLineMesh = new THREE.Mesh(lineGeo, lineVangMat);
     this.hullGroup.add(this.vangLineMesh);
 
-    this.mainsheetLineMesh = new THREE.Mesh(lineGeo, lineSheetMat);
-    this.hullGroup.add(this.mainsheetLineMesh);
-    this.disposables.push(boomGeo, lineGeo);
+    const sheetGeo = new THREE.CylinderGeometry(0.0075, 0.0075, 1, 6);
+    sheetGeo.translate(0, 0.5, 0);
+    this.sheetCockpitToBoomMesh = new THREE.Mesh(sheetGeo, lineSheetMat);
+    this.sheetAlongBoomMesh = new THREE.Mesh(sheetGeo, lineSheetMat);
+    this.sheetBoomDownMesh = new THREE.Mesh(sheetGeo, lineSheetMat);
+    this.sheetBoomUpMesh = new THREE.Mesh(sheetGeo, lineSheetMat);
+    this.sheetHandTailMesh = new THREE.Mesh(sheetGeo, lineSheetMat);
+
+    const travLineGeo = new THREE.CylinderGeometry(0.006, 0.006, 1, 6);
+    travLineGeo.translate(0, 0.5, 0);
+    this.travLinePortMesh = new THREE.Mesh(travLineGeo, lineTravMat);
+    this.travLineStbdMesh = new THREE.Mesh(travLineGeo, lineTravMat);
+    this.bridleCleatLegMesh = new THREE.Mesh(travLineGeo, lineTravMat);
+    this.bridlePortLegMesh = new THREE.Mesh(travLineGeo, lineTravMat);
+    this.bridleStbdLegMesh = new THREE.Mesh(travLineGeo, lineTravMat);
+
+    this.hullGroup.add(
+      this.sheetCockpitToBoomMesh,
+      this.sheetAlongBoomMesh,
+      this.sheetBoomDownMesh,
+      this.sheetBoomUpMesh,
+      this.sheetHandTailMesh,
+      this.travLinePortMesh,
+      this.travLineStbdMesh,
+      this.bridleCleatLegMesh,
+      this.bridlePortLegMesh,
+      this.bridleStbdLegMesh,
+    );
+    this.disposables.push(
+      boomGeo,
+      blockGeo,
+      endBlockGeo,
+      travCheekGeo,
+      travSheaveGeo,
+      ratchetGeo,
+      lineGeo,
+      sheetGeo,
+      travLineGeo,
+    );
 
     // Deformable Sail Mesh
     this.sailGeometry = this.createSailBufferGeometry();
@@ -439,7 +528,7 @@ export class DinghyBoatModel {
     this.disposables.push(telltaleGeo, ttWinMat, ttLeeMat);
 
     // Articulated Sailor Figure
-    this.sailor = new SailorModel(options?.pfdColorHex ?? '#c92522');
+    this.sailor = new SailorModel(options?.pfdColorHex ?? '#c92522', options?.gender ?? 'female');
     this.hullGroup.add(this.sailor.root);
   }
 
@@ -522,10 +611,16 @@ export class DinghyBoatModel {
     const boardLift = (1 - state.controls.centreboard) * 0.78;
     this.centreboardMesh.position.y = 0.30 + boardLift;
 
-    this.rudderPivot.rotation.y = state.rudderAngle * 0.85;
-    const sailorSide = state.body.lateral >= 0 ? 1 : -1;
-    this.tillerExtension.position.x = sailorSide * 0.44;
-    this.tillerExtension.rotation.y = -state.rudderAngle * 0.5;
+    // Update articulated sailor first so tiller extension & mainsheet tail track exact hand positions
+    this.sailor.update(state, setup);
+
+    const rudderYaw = state.rudderAngle * 0.85;
+    this.rudderPivot.rotation.y = rudderYaw;
+    const tillerTipX = -1.00 * Math.sin(rudderYaw);
+    const tillerTipY = 0.43;
+    const tillerTipZ = 2.13 - 1.00 * Math.cos(rudderYaw);
+    this._vStart.set(tillerTipX, tillerTipY, tillerTipZ);
+    this.positionLineBetween(this.tillerExtension, this._vStart, this.sailor.aftHandLocal);
 
     const mastBaseY = 0.28;
     const mastBaseZ = -1.24;
@@ -565,14 +660,91 @@ export class DinghyBoatModel {
     );
     this.positionLineBetween(this.vangLineMesh, this._vStart, this._vEnd);
 
-    const sheetAttachDist = rig.boomLengthM * 0.78;
-    this._vStart.set(0, 0.42, 0.75);
-    this._vEnd.set(
-      Math.sin(state.boomAngle) * sheetAttachDist,
-      0.90,
-      mastBaseZ + Math.cos(state.boomAngle) * sheetAttachDist,
-    );
-    this.positionLineBetween(this.mainsheetLineMesh, this._vStart, this._vEnd);
+    // Authentic 2:1 ILCA mainsheet & aft-deck transom traveller triangle:
+    // 1) Cockpit ratchet <-> sailor hand
+    // 2) Cockpit ratchet -> centre boom block
+    // 3) Centre boom block -> aft boom block (forward sheave)
+    // 4) Down: aft boom block -> double traveller block (upper sheave)
+    // 5) Up:   double traveller block (upper sheave) -> aft boom block becket
+    const sheetMidDist = rig.boomLengthM * 0.56;
+    const sheetEndDist = rig.boomLengthM * 0.96;
+    this.boomMidBlock.position.set(0, -0.028, sheetMidDist);
+    this.boomEndBlock.position.set(0, -0.028, sheetEndDist);
+
+    const sinB = Math.sin(state.boomAngle);
+    const cosB = Math.cos(state.boomAngle);
+    const midBlockX = sinB * sheetMidDist;
+    const midBlockY = 0.89;
+    const midBlockZ = mastBaseZ + cosB * sheetMidDist;
+    const endBlockX = sinB * sheetEndDist;
+    const endBlockY = 0.89;
+    const endBlockZ = mastBaseZ + cosB * sheetEndDist;
+
+    // 1) Cockpit swivel ratchet -> Sailor sheet hand
+    this._vStart.set(0, 0.415, 0.32);
+    this.positionLineBetween(this.sheetHandTailMesh, this._vStart, this.sailor.sheetHandLocal);
+
+    // 2) Cockpit swivel ratchet -> Centre boom block
+    this._vEnd.set(midBlockX, midBlockY, midBlockZ);
+    this.positionLineBetween(this.sheetCockpitToBoomMesh, this._vStart, this._vEnd);
+
+    // 3) Centre boom block -> Aft boom block
+    this._vStart.set(midBlockX, midBlockY, midBlockZ);
+    this._vEnd.set(endBlockX, endBlockY, endBlockZ);
+    this.positionLineBetween(this.sheetAlongBoomMesh, this._vStart, this._vEnd);
+
+    // Sliding double traveller block position on the aft-deck transom bridle:
+    // Tight sheet upwind pulls traveller block to the windward corner; eased downwind slides toward leeward.
+    const windwardSign = state.awaDeg >= 0 ? 1 : -1;
+    const leewardSign = Math.abs(sinB) > 0.04 ? Math.sign(sinB) : -windwardSign;
+    const upwindFactor = clamp(1 - (Math.abs(state.twaDeg) - 55) / 50, 0, 1);
+    const tightSheet = clamp((state.controls.mainsheet - 0.52) / 0.45, 0, 1);
+    const windwardPull = upwindFactor * tightSheet;
+    const leewardPull = (1 - tightSheet) * clamp(Math.abs(sinB) * 1.5, 0.2, 1);
+    const travX = clamp(windwardSign * windwardPull * 0.31 + leewardSign * leewardPull * 0.30, -0.34, 0.34);
+    const travY = 0.355;
+    const travZ = 1.90;
+    const travLowerY = travY - 0.017;
+    const travUpperY = travY + 0.017;
+
+    this.travellerBlockGroup.position.set(travX, travY, travZ);
+    this.travellerBlockGroup.rotation.y = state.boomAngle * 0.45;
+
+    // Transom traveller rope spanning corner pad-eyes through lower sheave of double block
+    this._vStart.set(-0.41, 0.298, 1.97);
+    this._vEnd.set(travX, travLowerY, travZ);
+    this.positionLineBetween(this.travLinePortMesh, this._vStart, this._vEnd);
+
+    this._vStart.set(travX, travLowerY, travZ);
+    this._vEnd.set(0.41, 0.298, 1.97);
+    this.positionLineBetween(this.travLineStbdMesh, this._vStart, this._vEnd);
+
+    // Flat aft-deck bridle triangle from forward aft-deck cleat out to both transom corners (underneath tiller)
+    const bridleApexX = travX * 0.16;
+    const bridleApexY = 0.335;
+    const bridleApexZ = 1.65;
+    this._vStart.set(0, 0.338, 1.40);
+    this._vEnd.set(bridleApexX, bridleApexY, bridleApexZ);
+    this.positionLineBetween(this.bridleCleatLegMesh, this._vStart, this._vEnd);
+
+    this._vStart.set(bridleApexX, bridleApexY, bridleApexZ);
+    this._vEnd.set(-0.41, 0.298, 1.97);
+    this.positionLineBetween(this.bridlePortLegMesh, this._vStart, this._vEnd);
+
+    this._vEnd.set(0.41, 0.298, 1.97);
+    this.positionLineBetween(this.bridleStbdLegMesh, this._vStart, this._vEnd);
+
+    // 4) Down: Aft boom block sheave -> Double traveller block upper sheave
+    const parOffX = sinB * 0.022;
+    const parOffZ = cosB * 0.022;
+    this._vStart.set(endBlockX - parOffX, endBlockY, endBlockZ - parOffZ);
+    this._vEnd.set(travX - parOffX, travUpperY, travZ - parOffZ);
+    this.positionLineBetween(this.sheetBoomDownMesh, this._vStart, this._vEnd);
+
+    // 5) Up: Double traveller block upper sheave -> Aft boom block becket
+    this._vStart.set(travX + parOffX, travUpperY, travZ + parOffZ);
+    this._vEnd.set(endBlockX + parOffX, endBlockY, endBlockZ + parOffZ);
+    this.positionLineBetween(this.sheetBoomUpMesh, this._vStart, this._vEnd);
 
     const posAttr = this.sailGeometry.attributes.position as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
@@ -629,8 +801,6 @@ export class DinghyBoatModel {
     const leeJitter = (1 - state.telltaleLeeward) * (0.65 + Math.cos(elapsedSec * 16) * 0.45);
     this.telltaleWindward.rotation.set(winJitter, 0, 0);
     this.telltaleLeeward.rotation.set(-leeJitter, 0, 0);
-
-    this.sailor.update(state, setup);
   }
 
   public dispose(): void {

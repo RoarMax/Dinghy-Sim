@@ -9,6 +9,10 @@
 
 export type DinghyRigClass = 'RIG470' | 'RIG576' | 'RIG706';
 
+export type SailorGender = 'female' | 'male';
+
+export type SafetyDriverId = 'veteran' | 'lady' | 'rugged';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'finished';
 
 export type ArcadeCutsceneType = 'rocks' | 'safetyRib' | 'capsize';
@@ -19,11 +23,25 @@ export interface ArcadeCutsceneEvent {
   normalZ: number;
   obstacleLabel?: string | null;
   hitCount: number;
+  driverId: SafetyDriverId;
 }
 
 export type CameraMode = 'chase' | 'firstPerson' | 'helm' | 'tactical' | 'orbit' | 'safetyRib';
 
 export type CourseMode = 'practice' | 'olympic' | 'fleet';
+
+export type RacePhase = 'prestart' | 'racing' | 'finished';
+
+export type Rule26SignalId = 'warning_5' | 'prep_4' | 'one_min_1' | 'start_0' | 'ocs_recall';
+
+export interface Rule26SignalEvent {
+  id: Rule26SignalId;
+  label: string;
+  sound: 'short' | 'long' | 'recall';
+  classFlagUp: boolean;
+  prepFlagUp: boolean;
+  finishFlagUp: boolean;
+}
 
 export type AiDifficulty = 'beginner' | 'intermediate' | 'expert';
 
@@ -109,6 +127,7 @@ export const DINGHY_RIG_SPECS: Record<DinghyRigClass, DinghyRigSpec> = {
 
 export interface SailorSetup {
   rigClass: DinghyRigClass;
+  gender: SailorGender;
   weightKg: number; // 45..105
   heightCm: number; // 150..205
   baseWindKnots: number; // 6..24
@@ -180,6 +199,7 @@ export interface FleetCompetitor {
   id: string;
   name: string;
   sailNumber: string;
+  gender: SailorGender;
   hullAccentHex: string;
   pfdHex: string;
   setup: SailorSetup;
@@ -261,6 +281,16 @@ export interface BoatState {
   activeMarkIndex: number; // index in COURSE_MARKS
   marksRounded: number;
   lapsCompleted: number;
+  racePhase: RacePhase;
+  startCountdownSec: number; // 300 down to 0 during RRS Rule 26 sequence
+  raceElapsedSec: number; // race timer counting up after 0:00 start gun
+  isOcs: boolean; // On Course Side (crossed start line early at 0:00)
+  classFlagUp: boolean;
+  prepFlagUp: boolean;
+  finishFlagUp: boolean;
+  lastRule26SignalId: Rule26SignalId | null;
+  lastRule26Label: string | null;
+  startLineDistM: number; // >0 = safely leeward/below line, <0 = above/course side of line
   raceFinished: boolean;
   raceFinishTimeSec: number | null;
   raceRank: number; // 1-based rank in fleet mode
@@ -272,4 +302,7 @@ export interface BoatState {
   // Roll-tack boost timer
   lastTackSide: number; // -1 or +1
   rollTackPulse: number;
+  // Gybe transom-corner mainsheet tug tracking
+  prevBoomSide: number; // -1 (port) or +1 (starboard)
+  sheetTugTimerSec: number; // > 0 when mainsheet was tugged in recently
 }

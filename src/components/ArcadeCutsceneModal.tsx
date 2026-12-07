@@ -3,13 +3,16 @@
  * @author Ruaidhrí Maxwell
  *
  * First coding project note:
- * Testers kept sailing ghost-style right through rocks, islands, and the safety RIB—so now
- * colliding with solid hazards or lingering capsized triggers a cheeky 16-bit pixelated
- * arcade cutscene starring our Humber Assault Safety Helm character!
+ * Testers kept sailing ghost-style right through rocks, islands, and the safety RIB—and
+ * dinghy sailors know the pain of forgetting an extra mainsheet tug during a gybe!
+ * Now these moments trigger a cheeky 16-bit pixelated arcade cutscene starring one of
+ * three randomised Humber Assault Safety RIB helms!
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ArcadeCutsceneEvent, ArcadeCutsceneType } from '../sim/dinghyTypes';
+import { ArcadeCutsceneEvent, ArcadeCutsceneType, SafetyDriverId } from '../sim/dinghyTypes';
+import ladyRibUrl from '../assets/images/rib_cutscene_lady_1796640939210.jpg';
+import ruggedRibUrl from '../assets/images/rib_cutscene_rugged_helm_1796640939453.jpg';
 
 interface ArcadeCutsceneModalProps {
   event: ArcadeCutsceneEvent;
@@ -22,7 +25,6 @@ interface CutsceneCopy {
   headlineShadow: string;
   subline: string;
   sublineAccent?: boolean;
-  quips: string[];
   buttonLabel: string;
 }
 
@@ -32,11 +34,6 @@ const CUTSCENE_COPY: Record<ArcadeCutsceneType, CutsceneCopy> = {
     headlineColor: '#f59e0b',
     headlineShadow: '#92400e',
     subline: "You've run aground — try avoid the rocks next time.",
-    quips: [
-      'Do I need to get my chainsaw?',
-      'Did you check the tide tables?!',
-      'Granite 1, Fibreglass 0!',
-    ],
     buttonLabel: 'Push Off Rocks [Space]',
   },
   safetyRib: {
@@ -44,11 +41,6 @@ const CUTSCENE_COPY: Record<ArcadeCutsceneType, CutsceneCopy> = {
     headlineColor: '#f59e0b',
     headlineShadow: '#92400e',
     subline: "Don't play chicken with your safety boat!",
-    quips: [
-      "This isn't a game of bumper cars!",
-      "Watch the yellow tubes — I just washed 'em!",
-      'Sixty horses beat one centreboard!',
-    ],
     buttonLabel: 'Back to Course [Space]',
   },
   capsize: {
@@ -57,32 +49,83 @@ const CUTSCENE_COPY: Record<ArcadeCutsceneType, CutsceneCopy> = {
     headlineShadow: '#155e75',
     subline: 'Press T to right your boat and get back out',
     sublineAccent: true,
-    quips: [
-      'Do you want a Tow?',
-      'Nice view from the centreboard?',
-      "Kettle's on back at the slipway!",
-    ],
     buttonLabel: 'Right Boat [T]',
   },
 };
 
-const SPRITE_CROP = {
-  sx: 556,
-  sy: 44,
-  sw: 399,
-  sh: 492,
-  bubbleEraseW: 295,
-  bubbleEraseH: 86,
-};
+function getSpeechBubbleText(type: ArcadeCutsceneType, driverId: SafetyDriverId): string {
+  if (type === 'capsize') {
+    return 'Do you want a tow?';
+  }
+  return driverId === 'rugged'
+    ? "This isn't a game of bumper cars, punk!"
+    : "This isn't a game of bumper cars!";
+}
 
-const ArcadeRibSprite: React.FC = () => {
+interface DriverSpriteConfig {
+  src: string;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  eraseBoxes: Array<{ xMax: number; yMax: number }>;
+  skyTolerance: number;
+}
+
+function getDriverSpriteConfig(driverId: SafetyDriverId): DriverSpriteConfig {
+  if (driverId === 'lady') {
+    return {
+      src: ladyRibUrl,
+      sx: 802,
+      sy: 52,
+      sw: 574,
+      sh: 716,
+      eraseBoxes: [
+        { xMax: 428, yMax: 162 },
+        { xMax: 366, yMax: 305 },
+        { xMax: 26, yMax: 392 },
+      ],
+      skyTolerance: 44,
+    };
+  }
+  if (driverId === 'rugged') {
+    return {
+      src: ruggedRibUrl,
+      sx: 802,
+      sy: 52,
+      sw: 574,
+      sh: 716,
+      eraseBoxes: [
+        { xMax: 428, yMax: 152 },
+        { xMax: 278, yMax: 342 },
+      ],
+      skyTolerance: 44,
+    };
+  }
+  return {
+    src: `${import.meta.env.BASE_URL}assets/aistudio/Screenshot_2026-12-07_094639_9ec17c24.png`,
+    sx: 556,
+    sy: 44,
+    sw: 399,
+    sh: 492,
+    eraseBoxes: [
+      { xMax: 295, yMax: 86 },
+      { xMax: 262, yMax: 202 },
+    ],
+    skyTolerance: 34,
+  };
+}
+
+const ArcadeRibSprite: React.FC<{ driverId: SafetyDriverId }> = ({ driverId }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const cfg = getDriverSpriteConfig(driverId);
 
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
     const img = new Image();
-    img.src = `${import.meta.env.BASE_URL}assets/aistudio/Screenshot_2026-12-07_094639_9ec17c24.png`;
+    img.src = cfg.src;
     img.onload = () => {
       if (cancelled) return;
       const canvas = canvasRef.current;
@@ -90,7 +133,7 @@ const ArcadeRibSprite: React.FC = () => {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const { sx, sy, sw, sh, bubbleEraseW, bubbleEraseH } = SPRITE_CROP;
+      const { sx, sy, sw, sh, eraseBoxes, skyTolerance } = cfg;
       canvas.width = sw;
       canvas.height = sh;
       ctx.clearRect(0, 0, sw, sh);
@@ -99,10 +142,17 @@ const ArcadeRibSprite: React.FC = () => {
       const frame = ctx.getImageData(0, 0, sw, sh);
       const data = frame.data;
 
-      // Remove the source screenshot's speech-bubble and stray subtext pixels cleanly (strictly outside driver & RIB bounds)
+      // Remove baked-in speech-bubble / corner text pixels cleanly outside driver & RIB silhouette
       for (let y = 0; y < sh; y++) {
         for (let x = 0; x < sw; x++) {
-          if ((y < bubbleEraseH && x < bubbleEraseW) || (y < 202 && x < 262)) {
+          let erase = false;
+          for (let b = 0; b < eraseBoxes.length; b++) {
+            if (x < eraseBoxes[b].xMax && y < eraseBoxes[b].yMax) {
+              erase = true;
+              break;
+            }
+          }
+          if (erase) {
             const i = (y * sw + x) * 4;
             data[i + 3] = 0;
           }
@@ -121,7 +171,7 @@ const ArcadeRibSprite: React.FC = () => {
         const r = data[idx * 4];
         const g = data[idx * 4 + 1];
         const b = data[idx * 4 + 2];
-        return Math.abs(r - 193) + Math.abs(g - 229) + Math.abs(b - 245) <= 34;
+        return Math.abs(r - 193) + Math.abs(g - 229) + Math.abs(b - 245) <= skyTolerance;
       };
 
       const enqueue = (x: number, y: number) => {
@@ -142,7 +192,6 @@ const ArcadeRibSprite: React.FC = () => {
         enqueue(0, y);
         enqueue(sw - 1, y);
       }
-      enqueue(bubbleEraseW, 10);
 
       while (head < tail) {
         const idx = queue[head++];
@@ -160,13 +209,13 @@ const ArcadeRibSprite: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [cfg.src, cfg.sw, cfg.sh, cfg.sx, cfg.sy, cfg.skyTolerance]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={SPRITE_CROP.sw}
-      height={SPRITE_CROP.sh}
+      width={cfg.sw}
+      height={cfg.sh}
       aria-label="Pixel-art safety officer driving yellow Humber Assault RIB"
       className={`pixelated w-auto h-full max-h-full object-contain select-none transition-opacity duration-100 ${
         loaded ? 'opacity-100' : 'opacity-0'
@@ -177,8 +226,7 @@ const ArcadeRibSprite: React.FC = () => {
 
 export const ArcadeCutsceneModal: React.FC<ArcadeCutsceneModalProps> = ({ event, onRecover }) => {
   const copy = CUTSCENE_COPY[event.type];
-  const quipIndex = (Math.max(1, event.hitCount) - 1) % copy.quips.length;
-  const quip = copy.quips[quipIndex];
+  const quip = getSpeechBubbleText(event.type, event.driverId);
 
   return (
     <div
@@ -187,6 +235,7 @@ export const ArcadeCutsceneModal: React.FC<ArcadeCutsceneModalProps> = ({ event,
       aria-labelledby="arcade-cutscene-headline"
       data-testid="arcade-cutscene-modal"
       data-cutscene-type={event.type}
+      data-driver-id={event.driverId}
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#06111d]/78 backdrop-blur-[2px] p-4 sm:p-8"
     >
       {/* 16-bit Arcade Cabinet Frame contrasting sharply with the 3D sim behind it */}
@@ -271,9 +320,9 @@ export const ArcadeCutsceneModal: React.FC<ArcadeCutsceneModalProps> = ({ event,
           </div>
         </div>
 
-        {/* BOTTOM-RIGHT: Crisp Pixel-Art Humber Assault Safety RIB & Helm Character */}
+        {/* BOTTOM-RIGHT: Randomised Pixel-Art Humber Assault Safety RIB & Helm Character */}
         <div className="absolute right-0 bottom-0 h-[89%] z-10 pointer-events-none flex items-end justify-end">
-          <ArcadeRibSprite />
+          <ArcadeRibSprite driverId={event.driverId} />
         </div>
       </div>
     </div>

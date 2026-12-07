@@ -19,6 +19,7 @@ import {
   DinghyRigClass,
   RaceStanding,
   RigControls,
+  SailorGender,
   SailorSetup,
 } from '../sim/dinghyTypes';
 import { COURSE_MARKS, clamp } from '../sim/dinghyPhysics';
@@ -35,9 +36,13 @@ interface SailingHudProps {
   setupOpen: boolean;
   compassVisible: boolean;
   hideCapsizePrompt?: boolean;
+  gybeSnagActive?: boolean;
   referenceWindDirDeg: number;
   hasCustomRef: boolean;
   shiftHistory: number[];
+  countdownScale: 1 | 5;
+  onSetCountdownScale: (scale: 1 | 5) => void;
+  onJumpStartCountdown: (targetSec: number) => void;
   onToggleCompass: () => void;
   onSetCustomRef: (twdDeg: number) => void;
   onResetRef: () => void;
@@ -47,6 +52,7 @@ interface SailingHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onRightBoat: () => void;
+  onClearGybeSnag: () => void;
   onSetupChange: (next: SailorSetup) => void;
   onControlChange: <K extends keyof RigControls>(key: K, val: number) => void;
   onToggleAutoTrim: (key: keyof AutoTrimConfig) => void;
@@ -77,6 +83,13 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   safetyRib: 'Safety RIB',
 };
 
+function formatClockMmSs(sec: number): string {
+  const whole = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export const SailingHud: React.FC<SailingHudProps> = ({
   state,
   setup,
@@ -87,9 +100,13 @@ export const SailingHud: React.FC<SailingHudProps> = ({
   setupOpen,
   compassVisible,
   hideCapsizePrompt = false,
+  gybeSnagActive = false,
   referenceWindDirDeg,
   hasCustomRef,
   shiftHistory,
+  countdownScale,
+  onSetCountdownScale,
+  onJumpStartCountdown,
   onToggleCompass,
   onSetCustomRef,
   onResetRef,
@@ -99,6 +116,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
   onToggleMute,
   onPause,
   onRightBoat,
+  onClearGybeSnag,
   onSetupChange,
   onControlChange,
   onToggleAutoTrim,
@@ -227,7 +245,14 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             <span>
               {rigSpec.label} ({rigSpec.shortLabel}) · {setup.weightKg}kg
             </span>
-            {setup.courseMode === 'fleet' ? (
+            {setup.courseMode !== 'practice' && state.racePhase === 'racing' ? (
+              <span data-testid="hud-race-clock" className="font-mono-num font-semibold text-sky-300">
+                {setup.courseMode === 'fleet'
+                  ? `POS ${state.raceRank}/${state.totalRacers} · `
+                  : ''}
+                {formatClockMmSs(Math.floor(state.raceElapsedSec))}
+              </span>
+            ) : setup.courseMode === 'fleet' ? (
               <span data-testid="hud-fleet-rank" className="font-mono-num font-semibold text-amber-300">
                 POS {state.raceRank}/{state.totalRacers} · {setup.aiDifficulty.toUpperCase()}
               </span>
@@ -264,9 +289,9 @@ export const SailingHud: React.FC<SailingHudProps> = ({
         </div>
       </div>
 
-      {/* TOP-CENTER: Tactical Compass Overlay */}
-      {compassVisible && (
-        <div className="absolute top-4 left-0 right-0 mx-auto w-fit pointer-events-none">
+      {/* TOP-CENTER STACK: Tactical Compass + Rule 26 Starting Sequence HUD */}
+      <div className="absolute top-4 left-0 right-0 mx-auto w-fit flex flex-col items-center gap-2 pointer-events-none">
+        {compassVisible && (
           <TacticalCompass
             state={state}
             referenceWindDirDeg={referenceWindDirDeg}
@@ -275,8 +300,129 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             onSetCustomRef={onSetCustomRef}
             onResetRef={onResetRef}
           />
-        </div>
-      )}
+        )}
+
+        {setup.courseMode !== 'practice' &&
+          (state.racePhase === 'prestart' || state.isOcs || (state.racePhase === 'racing' && state.raceElapsedSec < 8)) && (
+            <div
+              data-testid="rule26-start-hud"
+              className={`pointer-events-auto flex items-center gap-2.5 rounded-lg px-3 py-1.5 shadow-lg border max-w-[372px] ${
+                state.isOcs
+                  ? 'bg-[#2a0a0e]/95 border-red-400/80'
+                  : state.racePhase === 'racing'
+                    ? 'bg-[#082419]/95 border-emerald-400/70'
+                    : 'bg-[#091624]/92 border-sky-200/25'
+              }`}
+            >
+              {/* Countdown / Start Clock */}
+              <div className="flex flex-col leading-none shrink-0">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                  {state.isOcs ? 'RECALL' : state.racePhase === 'prestart' ? 'RULE 26' : 'STARTED'}
+                </span>
+                <span
+                  data-testid="rule26-countdown"
+                  className={`font-display text-2xl font-bold font-mono-num leading-none mt-0.5 ${
+                    state.isOcs
+                      ? 'text-red-400'
+                      : state.racePhase === 'racing'
+                        ? 'text-emerald-300'
+                        : state.startCountdownSec <= 60
+                          ? 'text-amber-300'
+                          : 'text-white'
+                  }`}
+                >
+                  {state.isOcs
+                    ? 'OCS'
+                    : state.racePhase === 'prestart'
+                      ? formatClockMmSs(state.startCountdownSec)
+                      : formatClockMmSs(Math.floor(state.raceElapsedSec))}
+                </span>
+              </div>
+
+              {/* Committee Boat Signal Flags (Class & P Flag) */}
+              <div className="flex items-center gap-1.5 border-l border-slate-700/70 pl-2 shrink-0">
+                <div className="flex flex-col items-center gap-0.5" title="Class Flag (Up 5:00 -> Down 0:00)">
+                  <svg
+                    viewBox="0 0 28 18"
+                    className={`w-6 h-[15px] rounded-[2px] border ${
+                      state.classFlagUp ? 'border-slate-200 opacity-100' : 'border-slate-700 opacity-25'
+                    }`}
+                  >
+                    <rect width="28" height="18" fill="#f8fafc" />
+                    <path d="M10 14 L12 3 Q20 8 18 14 Z" fill="#e11d48" />
+                  </svg>
+                  <span className="text-[8px] font-mono-num text-slate-400 leading-none">CLS</span>
+                </div>
+
+                <div className="flex flex-col items-center gap-0.5" title="Preparatory P Flag (Up 4:00 -> Down 1:00)">
+                  <svg
+                    viewBox="0 0 28 18"
+                    className={`w-6 h-[15px] rounded-[2px] border ${
+                      state.prepFlagUp ? 'border-sky-300 opacity-100' : 'border-slate-700 opacity-25'
+                    }`}
+                  >
+                    <rect width="28" height="18" fill="#1d4ed8" />
+                    <rect x="7" y="4" width="14" height="10" fill="#f8fafc" />
+                  </svg>
+                  <span className="text-[8px] font-mono-num text-slate-400 leading-none">P</span>
+                </div>
+              </div>
+
+              {/* Signal State & Line Distance */}
+              <div className="flex flex-col border-l border-slate-700/70 pl-2 min-w-0">
+                <span className="text-[10px] font-semibold text-slate-100 whitespace-nowrap truncate max-w-[148px]">
+                  {state.lastRule26Label ?? '5:00 Warning · Class UP'}
+                </span>
+                <span
+                  className={`text-[10px] font-mono-num whitespace-nowrap ${
+                    state.startLineDistM < 0 ? 'text-red-300 font-semibold' : 'text-sky-300'
+                  }`}
+                >
+                  {state.startLineDistM >= 0
+                    ? `${Math.round(state.startLineDistM)}m below line`
+                    : `${Math.round(-state.startLineDistM)}m OVER LINE`}
+                </span>
+              </div>
+
+              {/* Pre-start Time Acceleration & Quick Start Jump */}
+              {state.racePhase === 'prestart' && (
+                <div className="flex items-center gap-1 border-l border-slate-700/70 pl-2 shrink-0">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onSetCountdownScale(countdownScale === 5 ? 1 : 5);
+                    }}
+                    className={`px-1.5 py-1 rounded text-[10px] font-mono-num font-semibold cursor-pointer border ${
+                      countdownScale === 5
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
+                    }`}
+                    title="Speed up pre-start countdown 5x"
+                  >
+                    5×
+                  </button>
+                  {state.startCountdownSec > 18 && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="skip-to-15s"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onJumpStartCountdown(15);
+                      }}
+                      className="px-1.5 py-1 rounded bg-sky-500/90 hover:bg-sky-400 text-slate-950 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+                      title="Jump straight to 0:15 before the starting gun"
+                    >
+                      0:15
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+      </div>
 
       {/* TOP-RIGHT: Utility Controls */}
       <div className="absolute top-4 right-4 flex items-center gap-2 pointer-events-auto">
@@ -428,6 +574,35 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             })}
           </div>
 
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'female', label: 'Female' },
+                { id: 'male', label: 'Male' },
+              ] as Array<{ id: SailorGender; label: string }>
+            ).map((g) => {
+              const active = setup.gender === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onSetupChange({ ...setup, gender: g.id });
+                  }}
+                  className={`py-1 rounded text-[11px] font-semibold cursor-pointer border ${
+                    active
+                      ? 'bg-sky-500 text-slate-950 border-sky-400'
+                      : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div>
             <div className="flex justify-between text-xs mb-1">
               <label htmlFor="live-weight" className="text-slate-300">Sailor Weight</label>
@@ -565,6 +740,31 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             className="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm cursor-pointer"
           >
             Right Boat [T]
+          </button>
+        </div>
+      )}
+
+      {/* GYBE SNAG RECOVERY PROMPT (Black rounded-corner applet with orange trim & text) */}
+      {gybeSnagActive && !state.isCapsized && !hideCapsizePrompt && (
+        <div
+          role="alertdialog"
+          aria-labelledby="gybe-snag-headline"
+          data-testid="gybe-snag-card"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#07090d]/95 border-2 border-orange-500/85 rounded-xl px-6 py-4 shadow-2xl pointer-events-auto flex flex-col items-center gap-3"
+        >
+          <div id="gybe-snag-headline" className="font-display text-3xl font-bold text-orange-400 tracking-wide">
+            GYBE SNAG
+          </div>
+          <p className="text-xs text-orange-100/90 text-center max-w-[270px]">
+            Mainsheet caught on the transom corner. Give the sheet an extra tug [W] as you gybe.
+          </p>
+          <button
+            type="button"
+            data-testid="gybe-snag-clear"
+            onClick={onClearGybeSnag}
+            className="px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-slate-950 font-semibold text-sm cursor-pointer"
+          >
+            Clear Mainsheet [Space]
           </button>
         </div>
       )}

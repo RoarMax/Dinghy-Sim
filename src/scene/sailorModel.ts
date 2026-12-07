@@ -12,20 +12,26 @@
  */
 
 import * as THREE from 'three';
-import { BoatState, SailorSetup } from '../sim/dinghyTypes';
+import { BoatState, SailorGender, SailorSetup } from '../sim/dinghyTypes';
 import { clamp } from '../sim/dinghyPhysics';
 
 /**
  * Athletic, sculpted 3D dinghy sailor modeled with navy & slate-grey neoprene wetsuit,
  * high-cut crimson buoyancy aid (padded black shoulder straps, chest pocket & side buckles),
- * short curly dark-brown hair, bare hands/feet, and exact 2-bone analytical leg & arm IK.
+ * selectable female (sleek ponytail + crisp white sun visor) or male hairstyle, bare hands/feet,
+ * and exact 2-bone analytical leg & arm IK.
  */
 export class SailorModel {
   public readonly root: THREE.Group;
+  public readonly aftHandLocal = new THREE.Vector3(0.42, 0.56, 0.88);
+  public readonly sheetHandLocal = new THREE.Vector3(0.14, 0.62, 0.54);
 
   private readonly pelvisGroup: THREE.Group;
   private readonly torsoGroup: THREE.Group;
   private readonly headGroup: THREE.Group;
+  private readonly maleHairGroup: THREE.Group;
+  private readonly femaleHairGroup: THREE.Group;
+  private readonly ponytailPivot: THREE.Group;
   private readonly eyeAnchor: THREE.Object3D;
 
   private readonly leftThighMesh: THREE.Group;
@@ -55,7 +61,7 @@ export class SailorModel {
   private readonly _handTarget = new THREE.Vector3();
   private readonly _elbow = new THREE.Vector3();
 
-  constructor(pfdColorHex = '#c92522') {
+  constructor(pfdColorHex = '#c92522', initialGender: SailorGender = 'female') {
     this.root = new THREE.Group();
     this.root.name = 'DinghySailor';
 
@@ -328,14 +334,17 @@ export class SailorModel {
     mouthMesh.position.set(0, 0.056, -0.086);
     this.headGroup.add(mouthMesh);
 
-    // Short curly dark-brown hair (sculpted natural hair volume + soft tight overlapping curl tufts)
+    // Male Hair Group: short curly dark-brown hair
+    this.maleHairGroup = new THREE.Group();
+    this.headGroup.add(this.maleHairGroup);
+
     const hairBaseGeo = new THREE.SphereGeometry(0.106, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.68);
     hairBaseGeo.scale(0.95, 1.07, 1.03);
     const hairBase = new THREE.Mesh(hairBaseGeo, hairDarkMat);
     hairBase.position.set(0, 0.106, 0.014);
     hairBase.rotation.x = -0.24;
     hairBase.castShadow = true;
-    this.headGroup.add(hairBase);
+    this.maleHairGroup.add(hairBase);
 
     const curlGeo = new THREE.SphereGeometry(0.024, 8, 7);
     const curlOffsets: Array<[number, number, number, number, boolean]> = [
@@ -374,14 +383,108 @@ export class SailorModel {
       curl.scale.set(cs * 1.15, cs * 0.82, cs * 1.12);
       curl.rotation.set(cx * 6, cy * 5, cz * 6);
       curl.castShadow = true;
-      this.headGroup.add(curl);
+      this.maleHairGroup.add(curl);
     }
+
+    // Female Hair Group: sleek athletic pulled-back hair + flowing ponytail + crisp white sun visor
+    this.femaleHairGroup = new THREE.Group();
+    this.headGroup.add(this.femaleHairGroup);
+
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.36,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    const hairTieMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.72,
+    });
+
+    const fHairCapGeo = new THREE.SphereGeometry(0.104, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.72);
+    fHairCapGeo.scale(0.92, 1.08, 1.04);
+    const fHairCap = new THREE.Mesh(fHairCapGeo, hairWarmMat);
+    fHairCap.position.set(0, 0.104, 0.015);
+    fHairCap.rotation.x = -0.20;
+    fHairCap.castShadow = true;
+    this.femaleHairGroup.add(fHairCap);
+
+    // Side hair sweep & nape taper
+    const fNapeGeo = new THREE.SphereGeometry(0.068, 12, 10);
+    fNapeGeo.scale(1.05, 0.9, 0.85);
+    const fNape = new THREE.Mesh(fNapeGeo, hairDarkMat);
+    fNape.position.set(0, 0.095, 0.066);
+    this.femaleHairGroup.add(fNape);
+
+    // Crisp white sun visor headband + sculpted brim
+    const visorBandGeo = new THREE.TorusGeometry(0.098, 0.018, 8, 24);
+    visorBandGeo.rotateX(Math.PI / 2);
+    visorBandGeo.scale(0.95, 1.05, 1.15);
+    const visorBand = new THREE.Mesh(visorBandGeo, visorMat);
+    visorBand.position.set(0, 0.136, 0.005);
+    visorBand.rotation.x = -0.18;
+    visorBand.castShadow = true;
+    this.femaleHairGroup.add(visorBand);
+
+    const visorBrimGeo = new THREE.CylinderGeometry(0.132, 0.145, 0.014, 18, 1, false, Math.PI * 0.68, Math.PI * 0.64);
+    visorBrimGeo.scale(1.0, 1.0, 1.32);
+    const visorBrim = new THREE.Mesh(visorBrimGeo, visorMat);
+    visorBrim.position.set(0, 0.134, -0.025);
+    visorBrim.rotation.x = 0.06;
+    visorBrim.castShadow = true;
+    this.femaleHairGroup.add(visorBrim);
+
+    // Athletic ponytail emerging cleanly behind the visor band (+Z aft)
+    this.ponytailPivot = new THREE.Group();
+    this.ponytailPivot.position.set(0, 0.128, 0.102);
+    this.femaleHairGroup.add(this.ponytailPivot);
+
+    const hairTieGeo = new THREE.TorusGeometry(0.024, 0.008, 6, 12);
+    const hairTie = new THREE.Mesh(hairTieGeo, hairTieMat);
+    hairTie.rotation.x = Math.PI * 0.12;
+    this.ponytailPivot.add(hairTie);
+
+    const ponyUpperGeo = new THREE.CapsuleGeometry(0.028, 0.095, 6, 10);
+    ponyUpperGeo.rotateX(Math.PI * 0.42);
+    const ponyUpper = new THREE.Mesh(ponyUpperGeo, hairWarmMat);
+    ponyUpper.position.set(0, -0.018, 0.068);
+    ponyUpper.castShadow = true;
+    this.ponytailPivot.add(ponyUpper);
+
+    const ponyLowerGeo = new THREE.ConeGeometry(0.028, 0.145, 10);
+    ponyLowerGeo.rotateX(Math.PI * 0.56);
+    const ponyLower = new THREE.Mesh(ponyLowerGeo, hairDarkMat);
+    ponyLower.position.set(0, -0.056, 0.158);
+    ponyLower.castShadow = true;
+    this.ponytailPivot.add(ponyLower);
+
+    this.maleHairGroup.visible = initialGender === 'male';
+    this.femaleHairGroup.visible = initialGender !== 'male';
 
     this.eyeAnchor = new THREE.Object3D();
     this.eyeAnchor.position.set(0, 0.69, -0.07);
     this.torsoGroup.add(this.eyeAnchor);
 
-    this.disposables.push(headGeo, jawGeo, earGeo, noseGeo, eyeGeo, browGeo, mouthGeo, hairBaseGeo, curlGeo);
+    this.disposables.push(
+      headGeo,
+      jawGeo,
+      earGeo,
+      noseGeo,
+      eyeGeo,
+      browGeo,
+      mouthGeo,
+      hairBaseGeo,
+      curlGeo,
+      visorMat,
+      hairTieMat,
+      fHairCapGeo,
+      fNapeGeo,
+      visorBandGeo,
+      visorBrimGeo,
+      hairTieGeo,
+      ponyUpperGeo,
+      ponyLowerGeo,
+    );
 
     // 4. Sculpted Limb Segment Builders with Wetsuit Grey Flex Panels & Bare Hands/Feet
     const buildLimbSegment = (
@@ -555,6 +658,15 @@ export class SailorModel {
   }
 
   public update(state: BoatState, setup: SailorSetup): void {
+    const isFemale = (setup.gender ?? 'female') === 'female';
+    this.maleHairGroup.visible = !isFemale;
+    this.femaleHairGroup.visible = isFemale;
+    if (isFemale) {
+      const windSway = Math.sin(state.sessionTimeSec * 4.2) * 0.06;
+      const leewardStream = clamp(-(state.awaDeg * Math.PI) / 180 * 0.22, -0.35, 0.35);
+      this.ponytailPivot.rotation.set(Math.sin(state.sessionTimeSec * 5.8) * 0.04, leewardStream + windSway, 0);
+    }
+
     const heightScale = clamp(setup.heightCm / 178, 0.84, 1.16);
     const bmi = setup.weightKg / Math.pow(setup.heightCm / 100, 2);
     const bulkScale = clamp(Math.sqrt(bmi / 22.8), 0.84, 1.22);
@@ -658,6 +770,9 @@ export class SailorModel {
     const tillerHandX = side * clamp(0.28 + absLat * 0.24, 0.18, 0.56) - state.rudderAngle * 0.18;
     const tillerHandY = 0.56;
     const tillerHandZ = Math.max(zPos + 0.16, 0.88);
+
+    this.sheetHandLocal.set(sheetHandX, sheetHandY, sheetHandZ);
+    this.aftHandLocal.set(tillerHandX, tillerHandY, tillerHandZ);
 
     if (side >= 0) {
       placeArmToTarget(0.184, sheetHandX, sheetHandY, sheetHandZ, this.rightUpperArm, this.rightForearm, -1);

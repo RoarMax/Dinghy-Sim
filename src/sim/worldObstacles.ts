@@ -139,6 +139,24 @@ export const DISTANT_HEADLANDS: HeadlandSpec[] = [
   { x: -120, z: -640, rx: 165, h: 24, rz: 85 },
 ];
 
+/** Anchored Race Committee Vessel at the starboard end of the Start/Finish Line (bow at x=38, z=98) */
+export const COMMITTEE_BOAT_SPEC = {
+  x: 41.4,
+  z: 98,
+  heading: (270 * Math.PI) / 180, // bow pointing West toward pin end
+  halfW: 1.55,
+  halfL: 3.45,
+} as const;
+
+/** Anchored Pin-End Line RIB stationed outboard of the port start/finish pin buoy (pin at x=-42, z=98) */
+export const PIN_END_RIB_SPEC = {
+  x: -50,
+  z: 99,
+  heading: (12 * Math.PI) / 180,
+  halfW: 1.25,
+  halfL: 2.55,
+} as const;
+
 /**
  * Deterministic Safety RIB patrol position and heading at any elapsed world time.
  * Shared verbatim by OceanEnvironment (rendering) and physics collision detection.
@@ -174,6 +192,7 @@ interface WorldBoxObstacle {
   sinR: number;
   halfW: number;
   halfL: number;
+  kind: 'rock' | 'rib';
   label: string;
 }
 
@@ -228,11 +247,34 @@ function buildStaticObstacles(): { ellipses: WorldEllipseObstacle[]; boxes: Worl
       sinR: Math.sin(-WEST_SHORE_SPEC.rotY),
       halfW: b.w * 0.5,
       halfL: b.l * 0.5,
+      kind: 'rock',
       label,
     });
   };
   addWestBox(WEST_SHORE_SPEC.seawall, 'Granite Seawall');
   addWestBox(WEST_SHORE_SPEC.slipway, 'Coastal Slipway');
+
+  // Race Committee Vessel & Pin-End Line RIB hulls
+  boxes.push({
+    cx: COMMITTEE_BOAT_SPEC.x,
+    cz: COMMITTEE_BOAT_SPEC.z,
+    cosR: Math.cos(COMMITTEE_BOAT_SPEC.heading),
+    sinR: Math.sin(COMMITTEE_BOAT_SPEC.heading),
+    halfW: COMMITTEE_BOAT_SPEC.halfW,
+    halfL: COMMITTEE_BOAT_SPEC.halfL,
+    kind: 'rib',
+    label: 'Committee Boat',
+  });
+  boxes.push({
+    cx: PIN_END_RIB_SPEC.x,
+    cz: PIN_END_RIB_SPEC.z,
+    cosR: Math.cos(PIN_END_RIB_SPEC.heading),
+    sinR: Math.sin(PIN_END_RIB_SPEC.heading),
+    halfW: PIN_END_RIB_SPEC.halfW,
+    halfL: PIN_END_RIB_SPEC.halfL,
+    kind: 'rib',
+    label: 'Pin-End Line RIB',
+  });
 
   for (const reef of GRANITE_SKERRY_REEFS) {
     for (const rk of reef.rocks) {
@@ -384,7 +426,7 @@ export function resolveDinghyCollisions(
         }
         const wx = localNx * box.cosR - localNz * box.sinR;
         const wz = localNx * box.sinR + localNz * box.cosR;
-        pushAndReflect(wx, wz, overlap + 0.04, 'rock', box.label);
+        pushAndReflect(wx, wz, overlap + 0.04, box.kind, box.label);
       }
     }
   }

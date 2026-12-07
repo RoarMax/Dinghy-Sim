@@ -149,7 +149,7 @@ export class SailingAudioEngine {
     }
   }
 
-  public playArcadeHazardSound(type: ArcadeCutsceneType): void {
+  public playArcadeHazardSound(type: ArcadeCutsceneType | 'gybeSnag'): void {
     if (!this.initialized || !this.ctx || this.muted) return;
     try {
       const ctx = this.ctx;
@@ -167,6 +167,16 @@ export class SailingAudioEngine {
         gain.connect(ctx.destination);
         osc.start(now);
         osc.stop(now + 0.46);
+      } else if (type === 'gybeSnag') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.exponentialRampToValueAtTime(175, now + 0.22);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
       } else {
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(type === 'rocks' ? 190 : 250, now);
@@ -177,6 +187,52 @@ export class SailingAudioEngine {
         gain.connect(ctx.destination);
         osc.start(now);
         osc.stop(now + 0.31);
+      }
+    } catch {
+      // Ignore Web Audio errors in headless environments
+    }
+  }
+
+  public playRaceHorn(kind: 'short' | 'long' | 'recall' | 'finish'): void {
+    if (!this.initialized || !this.ctx || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+
+      const triggerBlast = (startOffset: number, dur: number, baseFreq: number) => {
+        const start = now + startOffset;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1180, start);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.26, start + 0.035);
+        gain.gain.setValueAtTime(0.24, start + dur - 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        for (const ratio of [1.0, 1.258]) {
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(baseFreq * ratio, start);
+          osc.connect(filter);
+          osc.start(start);
+          osc.stop(start + dur + 0.02);
+        }
+      };
+
+      if (kind === 'long') {
+        triggerBlast(0, 1.5, 349);
+      } else if (kind === 'recall') {
+        triggerBlast(0, 0.38, 392);
+        triggerBlast(0.52, 0.38, 392);
+      } else if (kind === 'finish') {
+        triggerBlast(0, 0.55, 440);
+      } else {
+        triggerBlast(0, 0.65, 370);
       }
     } catch {
       // Ignore Web Audio errors in headless environments

@@ -18,9 +18,10 @@ import {
   FleetCompetitor,
   GamePhase,
   RaceStanding,
+  SafetyDriverId,
   SailorSetup,
 } from '../sim/dinghyTypes';
-import { rightCapsizedBoat, stepDinghyPhysics } from '../sim/dinghyPhysics';
+import { clearGybeSnag, jumpStartCountdown, rightCapsizedBoat, stepDinghyPhysics } from '../sim/dinghyPhysics';
 import { sampleWaveHeight } from '../sim/waveField';
 import { computeFleetStandings, stepFleetCompetitor } from '../sim/fleetAi';
 import { clearDinghyFromHazard } from '../sim/worldObstacles';
@@ -28,10 +29,13 @@ import { DinghyBoatModel } from './dinghyBoatModel';
 import { OceanEnvironment } from './oceanEnvironment';
 import { SailingAudioEngine } from '../audio/sailingAudio';
 
+const SAFETY_DRIVER_IDS: SafetyDriverId[] = ['veteran', 'lady', 'rugged'];
+
 export interface SceneControllerCallbacks {
   onHudUpdate: (snapshot: BoatState, standings: RaceStanding[]) => void;
   onRaceFinish: (snapshot: BoatState, standings: RaceStanding[]) => void;
   onArcadeCutscene: (event: ArcadeCutsceneEvent) => void;
+  onGybeSnag: () => void;
 }
 
 export function detectSoftwareWebGL(): boolean {
@@ -80,7 +84,10 @@ export class DinghySceneController {
   private latestStandings: RaceStanding[] = [];
   private rockGraceTimer = 0;
   private ribGraceTimer = 0;
+  private gybeSnagGraceTimer = 0;
   private capsizeCutsceneShown = false;
+  private lastDriverIdx = -1;
+  private countdownScale: 1 | 5 = 1;
   private hitCounts: Record<ArcadeCutsceneType, number> = {
     rocks: 0,
     safetyRib: 0,
@@ -162,6 +169,7 @@ export class DinghySceneController {
         sailNumber: comp.sailNumber,
         pfdColorHex: comp.pfdHex,
         hullAccentHex: comp.hullAccentHex,
+        gender: comp.gender,
       });
       aiModel.root.visible = false;
       this.scene.add(aiModel.root);
@@ -187,6 +195,15 @@ export class DinghySceneController {
     this.tick();
   }
 
+  private pickRandomDriverId(): SafetyDriverId {
+    let idx = Math.floor(Math.random() * SAFETY_DRIVER_IDS.length);
+    if (idx === this.lastDriverIdx) {
+      idx = (idx + 1 + Math.floor(Math.random() * (SAFETY_DRIVER_IDS.length - 1))) % SAFETY_DRIVER_IDS.length;
+    }
+    this.lastDriverIdx = idx;
+    return SAFETY_DRIVER_IDS[idx];
+  }
+
   public initAudio(): void {
     this.audio.init();
   }
@@ -195,11 +212,35 @@ export class DinghySceneController {
     this.audio.setMuted(muted);
   }
 
+  public setCountdownScale(scale: 1 | 5): void {
+    this.countdownScale = scale;
+  }
+
+  public jumpToCountdown(targetSec: number): void {
+    const state = this.stateRef.current;
+    const sig = jumpStartCountdown(state, targetSec);
+    if (sig) {
+      this.audio.playRaceHorn(sig.sound);
+    }
+    this.countdownScale = 1;
+    const competitors = this.competitorsRef.current;
+    for (const comp of competitors) {
+      comp.state.startCountdownSec = state.startCountdownSec;
+      comp.state.racePhase = state.racePhase;
+      comp.state.raceElapsedSec = state.raceElapsedSec;
+      comp.state.classFlagUp = state.classFlagUp;
+      comp.state.prepFlagUp = state.prepFlagUp;
+      comp.state.isOcs = false;
+    }
+  }
+
   public snapCameraToPlay(): void {
     this.finishNotified = false;
     this.rockGraceTimer = 0;
     this.ribGraceTimer = 0;
+    this.gybeSnagGraceTimer = 0;
     this.capsizeCutsceneShown = false;
+    this.countdownScale = 1;
     const s = this.stateRef.current;
     const fwdX = Math.sin(s.heading);
     const fwdZ = -Math.cos(s.heading);
@@ -207,6 +248,14 @@ export class DinghySceneController {
     const rightZ = Math.sin(s.heading);
     this.camera.position.set(s.x - fwdX * 8.2 + rightX * 2.8, 3.4, s.z - fwdZ * 8.2 + rightZ * 2.8);
     this._currentLookAt.set(s.x + fwdX * 2.5, 1.65, s.z + fwdZ * 2.5);
+  }
+
+  public recoverFromGybeSnag(): void {
+    const state = this.stateRef.current;
+    clearGybeSnag(state);
+    this.gybeSnagGraceTimer = 4.0;
+    const waveY = sampleWaveHeight(state.x, state.z, this.elapsedSec, this.setupRef.current.waveHeightM);
+    this.boatModel.update(state, this.setupRef.current, waveY, this.elapsedSec);
   }
 
   public recoverFromCutscene(event: ArcadeCutsceneEvent): void {
@@ -433,18 +482,52 @@ export class DinghySceneController {
       this.elapsedSec += dt;
       this.rockGraceTimer = Math.max(0, this.rockGraceTimer - dt);
       this.ribGraceTimer = Math.max(0, this.ribGraceTimer - dt);
+      this.gybeSnagGraceTimer = Math.max(0, this.gybeSnagGraceTimer - dt);
 
-      const collision = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
+      const isPrestart = phase === 'playing' && state.racePhase === 'prestart';
+      const subSteps = isPrestart && this.countdownScale === 5 ? 5 : 1;
+      let collision = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
         enableDynamicWind: true,
         autoDemoPilot: phase === 'title' || phase === 'finished',
         worldTimeSec: this.elapsedSec,
       });
+      if (collision.rule26Signal && phase === 'playing') {
+        this.audio.playRaceHorn(collision.rule26Signal.sound);
+      }
+      if (collision.crossedFinish && phase === 'playing') {
+        this.audio.playRaceHorn('finish');
+      }
+
+      const showFleet = setup.courseMode === 'fleet' && phase !== 'title';
+      const competitors = this.competitorsRef.current;
+
+      for (let step = 1; step < subSteps; step++) {
+        this.elapsedSec += dt;
+        const extraCol = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
+          enableDynamicWind: true,
+          autoDemoPilot: false,
+          worldTimeSec: this.elapsedSec,
+        });
+        if (extraCol.rule26Signal && phase === 'playing') {
+          this.audio.playRaceHorn(extraCol.rule26Signal.sound);
+        }
+        if (extraCol.hitRocks || extraCol.hitSafetyRib || extraCol.hitGybeSnag) {
+          collision = extraCol;
+          break;
+        }
+        if (state.racePhase !== 'prestart') {
+          this.countdownScale = 1;
+          break;
+        }
+      }
+
+      if (state.racePhase !== 'prestart') {
+        this.countdownScale = 1;
+      }
 
       const waveY = sampleWaveHeight(state.x, state.z, this.elapsedSec, setup.waveHeightM);
       this.boatModel.update(state, setup, waveY, this.elapsedSec);
 
-      const showFleet = setup.courseMode === 'fleet' && phase !== 'title';
-      const competitors = this.competitorsRef.current;
       for (let i = 0; i < this.aiBoatModels.length; i++) {
         const model = this.aiBoatModels[i];
         const comp = competitors[i];
@@ -454,7 +537,13 @@ export class DinghySceneController {
         }
         model.root.visible = true;
         if (phase === 'playing' || phase === 'finished') {
-          stepFleetCompetitor(comp, setup, dt, true, this.elapsedSec);
+          for (let s = 0; s < subSteps; s++) {
+            stepFleetCompetitor(comp, setup, dt, true, this.elapsedSec, {
+              startCountdownSec: state.startCountdownSec,
+              racePhase: state.racePhase,
+              raceElapsedSec: state.raceElapsedSec,
+            });
+          }
         }
         const aiWaveY = sampleWaveHeight(comp.state.x, comp.state.z, this.elapsedSec, setup.waveHeightM);
         model.update(comp.state, comp.setup, aiWaveY, this.elapsedSec);
@@ -485,6 +574,7 @@ export class DinghySceneController {
             normalZ: collision.normalZ,
             obstacleLabel: collision.obstacleLabel,
             hitCount: this.hitCounts.rocks,
+            driverId: this.pickRandomDriverId(),
           };
         } else if (collision.hitSafetyRib && this.ribGraceTimer <= 0) {
           this.hitCounts.safetyRib += 1;
@@ -495,7 +585,12 @@ export class DinghySceneController {
             normalZ: collision.normalZ,
             obstacleLabel: collision.obstacleLabel,
             hitCount: this.hitCounts.safetyRib,
+            driverId: this.pickRandomDriverId(),
           };
+        } else if (collision.hitGybeSnag && this.gybeSnagGraceTimer <= 0) {
+          this.gybeSnagGraceTimer = 4.0;
+          this.audio.playArcadeHazardSound('gybeSnag');
+          this.callbacks.onGybeSnag();
         } else if (state.isCapsized && state.capsizeDurationSec >= 3.2 && !this.capsizeCutsceneShown) {
           this.hitCounts.capsize += 1;
           this.capsizeCutsceneShown = true;
@@ -505,6 +600,7 @@ export class DinghySceneController {
             normalZ: 1,
             obstacleLabel: null,
             hitCount: this.hitCounts.capsize,
+            driverId: this.pickRandomDriverId(),
           };
         }
 
@@ -530,6 +626,7 @@ export class DinghySceneController {
     }
 
     this.updateCamera(state, phase, this.cameraModeRef.current, dt);
+    this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
 
     this.hudThrottleAccum += dt;

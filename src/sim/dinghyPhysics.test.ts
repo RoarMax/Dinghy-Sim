@@ -13,10 +13,13 @@ import assert from 'node:assert/strict';
 import {
   COURSE_MARKS,
   OLYMPIC_TRIANGLE_LEGS,
+  START_FINISH_LINE,
+  clearGybeSnag,
   computeMaxHikingLeverM,
   computeMaxSailorRightingMomentNm,
   createEmptyInputs,
   createInitialBoatState,
+  jumpStartCountdown,
   rightCapsizedBoat,
   stepDinghyPhysics,
 } from './dinghyPhysics';
@@ -31,6 +34,7 @@ import { SailorSetup } from './dinghyTypes';
 function makeSetup(overrides: Partial<SailorSetup> = {}): SailorSetup {
   return {
     rigClass: 'RIG576',
+    gender: 'female',
     weightKg: 72,
     heightCm: 178,
     baseWindKnots: 13,
@@ -344,28 +348,45 @@ test('wave field scales amplitude and slope linearly with waveHeightM and induce
   assert.ok(maxPitchDiff > 0.06, `Expected significant pitch motion in 1.5m chop, got max diff ${maxPitchDiff.toFixed(3)} rad`);
 });
 
-test('Olympic Triangle course progresses through all 5 legs and finishes cleanly', () => {
+test('Olympic Triangle course progresses through all 5 legs and finishes cleanly across the Finish Line', () => {
   const setup = makeSetup({ courseMode: 'olympic' });
   const state = createInitialBoatState(setup);
   const inputs = createEmptyInputs();
 
+  assert.equal(state.racePhase, 'prestart');
+  assert.equal(state.startCountdownSec, 300);
+  assert.equal(state.classFlagUp, true);
   assert.equal(state.totalLegs, OLYMPIC_TRIANGLE_LEGS.length);
   assert.equal(state.activeLegIndex, 0);
   assert.equal(state.raceFinished, false);
 
+  // Jump past the 5-minute Rule 26 countdown to start the race cleanly
+  jumpStartCountdown(state, 0);
+  assert.equal(state.racePhase, 'racing');
+  assert.equal(state.isOcs, false);
+
+  let finishCrossed = false;
   for (let legIdx = 0; legIdx < OLYMPIC_TRIANGLE_LEGS.length; legIdx++) {
     const mark = COURSE_MARKS[OLYMPIC_TRIANGLE_LEGS[legIdx].markIndex];
     state.x = mark.x;
     state.z = mark.z;
-    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    const res = stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    if (legIdx === OLYMPIC_TRIANGLE_LEGS.length - 2) {
+      assert.equal(state.finishFlagUp, true, 'Final leg to Finish Line should raise Finish Flag on Committee Boat');
+    }
+    if (res.crossedFinish) {
+      finishCrossed = true;
+    }
     assert.equal(state.marksRounded, legIdx + 1);
   }
 
+  assert.equal(finishCrossed, true, 'Crossing Finish Line on final leg should signal crossedFinish');
+  assert.equal(state.racePhase, 'finished');
   assert.equal(state.raceFinished, true, 'Completing leg 5 should mark Olympic Triangle raceFinished');
   assert.ok(state.raceFinishTimeSec !== null && state.raceFinishTimeSec > 0);
 });
 
-test('fleet AI competitors spawn, sail upwind without stalling, and scale cleanly across beginner/intermediate/expert', () => {
+test('fleet AI competitors spawn behind start line, sail upwind without stalling, and scale cleanly across beginner/intermediate/expert', () => {
   const runFleetForDifficulty = (aiDifficulty: 'beginner' | 'intermediate' | 'expert') => {
     const setup = makeSetup({
       courseMode: 'fleet',
@@ -375,6 +396,13 @@ test('fleet AI competitors spawn, sail upwind without stalling, and scale cleanl
     });
     const competitors = createFleetCompetitors(setup);
     assert.equal(competitors.length, 5, 'Fleet mode should spawn 5 AI competitors');
+    for (const comp of competitors) {
+      assert.ok(
+        comp.state.z > START_FINISH_LINE.z,
+        `Fleet competitor should spawn leeward of start line (z=${comp.state.z.toFixed(1)} > ${START_FINISH_LINE.z})`,
+      );
+      jumpStartCountdown(comp.state, 0);
+    }
 
     for (let step = 0; step < 360; step++) {
       for (const comp of competitors) {
@@ -399,6 +427,7 @@ test('fleet AI competitors spawn, sail upwind without stalling, and scale cleanl
   );
 
   const playerState = createInitialBoatState(exp.setup);
+  jumpStartCountdown(playerState, 0);
   const standings = computeFleetStandings(playerState, exp.competitors);
   assert.equal(standings.length, 6);
   assert.equal(standings[0].rank, 1);
@@ -579,8 +608,10 @@ test('direct HUD rudderTarget steers smoothly and auto-centers cleanly to 0 on r
 });
 
 import {
+  COMMITTEE_BOAT_SPEC,
   GRANITE_SKERRY_REEFS,
   MARTELLO_ISLAND_SPEC,
+  PIN_END_RIB_SPEC,
   clearDinghyFromHazard,
   resolveDinghyCollisions,
   sampleSafetyRibKinematics,
@@ -667,5 +698,141 @@ test('staying capsized accumulates capsizeDurationSec past WIPEOUT threshold and
   assert.equal(state.isCapsized, false);
   assert.equal(state.capsizeDurationSec, 0);
 });
+
+test('gybing downwind with a slack mainsheet and no tug triggers transom-corner gybe snag', () => {
+  const setup = makeSetup({ baseWindKnots: 14, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  // Broad reach port gybe (heading 205 deg, wind from North 0 deg => boom to port, boomSide = -1)
+  state.heading = (205 * Math.PI) / 180;
+  state.vx = Math.sin(state.heading) * 3.4;
+  state.vz = -Math.cos(state.heading) * 3.4;
+  state.boomAngle = -0.9;
+  state.prevBoomSide = -1;
+  state.controls.mainsheet = 0.14;
+  state.sheetTugTimerSec = 0;
+
+  const inputs = createEmptyInputs();
+  inputs.steerLeft = true; // bear off by the lee through 180 deg onto starboard gybe (~150 deg)
+  let snagged = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    if (res.hitGybeSnag) {
+      snagged = true;
+      break;
+    }
+  }
+  assert.equal(snagged, true, 'Slack downwind gybe without sheet tug should catch on transom corner');
+
+  clearGybeSnag(state);
+  assert.ok(state.controls.mainsheet >= 0.36);
+  assert.ok(state.sheetTugTimerSec > 1.0);
+});
+
+test('giving mainsheet an extra tug during downwind gybe clears transom corner without snagging', () => {
+  const setup = makeSetup({ baseWindKnots: 14, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  state.heading = (205 * Math.PI) / 180;
+  state.vx = Math.sin(state.heading) * 3.4;
+  state.vz = -Math.cos(state.heading) * 3.4;
+  state.boomAngle = -0.9;
+  state.prevBoomSide = -1;
+  state.controls.mainsheet = 0.14;
+
+  const inputs = createEmptyInputs();
+  inputs.steerLeft = true;
+  inputs.sheetIn = true; // sailor gives the mainsheet a timely tug through the gybe!
+  let snagged = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    if (res.hitGybeSnag) {
+      snagged = true;
+    }
+  }
+  assert.equal(snagged, false, 'Tugging mainsheet while gybing should prevent transom-corner snag');
+});
+
+test('RRS Rule 26 5-4-1-0 sequence triggers exact flag states and horn signals', () => {
+  const setup = makeSetup({ courseMode: 'fleet', baseWindKnots: 12, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  const inputs = createEmptyInputs();
+
+  // First step at 5:00 fires Warning Signal (Class Flag UP, short horn)
+  const sig5 = stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false }).rule26Signal;
+  assert.equal(sig5?.id, 'warning_5');
+  assert.equal(sig5?.sound, 'short');
+  assert.equal(state.classFlagUp, true);
+  assert.equal(state.prepFlagUp, false);
+
+  // Crossing 4:00 (240s) fires Preparatory Signal (P Flag UP, short horn)
+  jumpStartCountdown(state, 240.02);
+  const sig4 = stepDinghyPhysics(state, setup, inputs, 0.04, { enableDynamicWind: false }).rule26Signal;
+  assert.equal(sig4?.id, 'prep_4');
+  assert.equal(sig4?.sound, 'short');
+  assert.equal(state.classFlagUp, true);
+  assert.equal(state.prepFlagUp, true);
+
+  // Crossing 1:00 (60s) lowers P Flag + fires 1 LONG horn
+  jumpStartCountdown(state, 60.02);
+  const sig1 = stepDinghyPhysics(state, setup, inputs, 0.04, { enableDynamicWind: false }).rule26Signal;
+  assert.equal(sig1?.id, 'one_min_1');
+  assert.equal(sig1?.sound, 'long');
+  assert.equal(state.classFlagUp, true);
+  assert.equal(state.prepFlagUp, false);
+
+  // Crossing 0:00 (0s) lowers Class Flag + starts race!
+  jumpStartCountdown(state, 0.02);
+  state.z = START_FINISH_LINE.z + 12; // safely below line
+  const sig0 = stepDinghyPhysics(state, setup, inputs, 0.04, { enableDynamicWind: false }).rule26Signal;
+  assert.equal(sig0?.id, 'start_0');
+  assert.equal(sig0?.sound, 'short');
+  assert.equal(state.racePhase, 'racing');
+  assert.equal(state.classFlagUp, false);
+  assert.equal(state.isOcs, false);
+});
+
+test('OCS over-early detection triggers recall signal, blocks Mark 1 rounding, and clears after dipping back', () => {
+  const setup = makeSetup({ courseMode: 'olympic', baseWindKnots: 12, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  const inputs = createEmptyInputs();
+
+  // Place boat 6m past the start line at 0:00 gun
+  state.x = 0;
+  state.z = START_FINISH_LINE.z - 6;
+  const ocsSig = jumpStartCountdown(state, 0);
+  assert.equal(ocsSig?.id, 'ocs_recall');
+  assert.equal(ocsSig?.sound, 'recall');
+  assert.equal(state.isOcs, true);
+
+  // Attempt to round Mark 1 while OCS must be ignored
+  state.x = COURSE_MARKS[0].x;
+  state.z = COURSE_MARKS[0].z;
+  stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  assert.equal(state.marksRounded, 0, 'OCS boat must not score Mark 1 until dipping below the start line');
+
+  // Dip back 3m below Start Line -> clears OCS cleanly
+  state.x = 0;
+  state.z = START_FINISH_LINE.z + 3;
+  stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  assert.equal(state.isOcs, false, 'Dipping back below the start line should clear OCS');
+});
+
+test('solid collision stops boat from clipping through Committee Boat and Pin-End Line RIB', () => {
+  const setup = makeSetup({ courseMode: 'fleet', baseWindKnots: 12, waveHeightM: 0.05 });
+
+  const cbState = createInitialBoatState(setup);
+  cbState.x = COMMITTEE_BOAT_SPEC.x;
+  cbState.z = COMMITTEE_BOAT_SPEC.z;
+  const cbCol = resolveDinghyCollisions(cbState, 0);
+  assert.equal(cbCol.hitSafetyRib, true);
+  assert.equal(cbCol.obstacleLabel, 'Committee Boat');
+
+  const pinRibState = createInitialBoatState(setup);
+  pinRibState.x = PIN_END_RIB_SPEC.x;
+  pinRibState.z = PIN_END_RIB_SPEC.z;
+  const pinCol = resolveDinghyCollisions(pinRibState, 0);
+  assert.equal(pinCol.hitSafetyRib, true);
+  assert.equal(pinCol.obstacleLabel, 'Pin-End Line RIB');
+});
+
 
 
