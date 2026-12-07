@@ -10,6 +10,8 @@
 
 import * as THREE from 'three';
 import {
+  ArcadeCutsceneEvent,
+  ArcadeCutsceneType,
   BoatState,
   CameraMode,
   ControlInputs,
@@ -18,9 +20,10 @@ import {
   RaceStanding,
   SailorSetup,
 } from '../sim/dinghyTypes';
-import { stepDinghyPhysics } from '../sim/dinghyPhysics';
+import { rightCapsizedBoat, stepDinghyPhysics } from '../sim/dinghyPhysics';
 import { sampleWaveHeight } from '../sim/waveField';
 import { computeFleetStandings, stepFleetCompetitor } from '../sim/fleetAi';
+import { clearDinghyFromHazard } from '../sim/worldObstacles';
 import { DinghyBoatModel } from './dinghyBoatModel';
 import { OceanEnvironment } from './oceanEnvironment';
 import { SailingAudioEngine } from '../audio/sailingAudio';
@@ -28,6 +31,7 @@ import { SailingAudioEngine } from '../audio/sailingAudio';
 export interface SceneControllerCallbacks {
   onHudUpdate: (snapshot: BoatState, standings: RaceStanding[]) => void;
   onRaceFinish: (snapshot: BoatState, standings: RaceStanding[]) => void;
+  onArcadeCutscene: (event: ArcadeCutsceneEvent) => void;
 }
 
 export function detectSoftwareWebGL(): boolean {
@@ -65,6 +69,7 @@ export class DinghySceneController {
   private readonly phaseRef: { current: GamePhase };
   private readonly cameraModeRef: { current: CameraMode };
   private readonly competitorsRef: { current: FleetCompetitor[] };
+  private readonly cutsceneActiveRef: { current: boolean };
 
   private frameId = 0;
   private disposed = false;
@@ -73,6 +78,14 @@ export class DinghySceneController {
   private hudThrottleAccum = 0;
   private finishNotified = false;
   private latestStandings: RaceStanding[] = [];
+  private rockGraceTimer = 0;
+  private ribGraceTimer = 0;
+  private capsizeCutsceneShown = false;
+  private hitCounts: Record<ArcadeCutsceneType, number> = {
+    rocks: 0,
+    safetyRib: 0,
+    capsize: 0,
+  };
 
   private orbitYaw = 0.55;
   private orbitPitch = 0.28;
@@ -98,6 +111,7 @@ export class DinghySceneController {
       phaseRef: { current: GamePhase };
       cameraModeRef: { current: CameraMode };
       competitorsRef: { current: FleetCompetitor[] };
+      cutsceneActiveRef: { current: boolean };
     },
     callbacks: SceneControllerCallbacks,
   ) {
@@ -108,6 +122,7 @@ export class DinghySceneController {
     this.phaseRef = refs.phaseRef;
     this.cameraModeRef = refs.cameraModeRef;
     this.competitorsRef = refs.competitorsRef;
+    this.cutsceneActiveRef = refs.cutsceneActiveRef;
     this.callbacks = callbacks;
 
     this.isSoftwareGl = detectSoftwareWebGL();
@@ -182,6 +197,9 @@ export class DinghySceneController {
 
   public snapCameraToPlay(): void {
     this.finishNotified = false;
+    this.rockGraceTimer = 0;
+    this.ribGraceTimer = 0;
+    this.capsizeCutsceneShown = false;
     const s = this.stateRef.current;
     const fwdX = Math.sin(s.heading);
     const fwdZ = -Math.cos(s.heading);
@@ -189,6 +207,24 @@ export class DinghySceneController {
     const rightZ = Math.sin(s.heading);
     this.camera.position.set(s.x - fwdX * 8.2 + rightX * 2.8, 3.4, s.z - fwdZ * 8.2 + rightZ * 2.8);
     this._currentLookAt.set(s.x + fwdX * 2.5, 1.65, s.z + fwdZ * 2.5);
+  }
+
+  public recoverFromCutscene(event: ArcadeCutsceneEvent): void {
+    const state = this.stateRef.current;
+    if (event.type === 'capsize') {
+      rightCapsizedBoat(state);
+      this.capsizeCutsceneShown = false;
+    } else {
+      clearDinghyFromHazard(state, event.type, event.normalX, event.normalZ);
+      if (event.type === 'rocks') {
+        this.rockGraceTimer = 2.5;
+      } else {
+        this.ribGraceTimer = 3.0;
+      }
+    }
+    const waveY = sampleWaveHeight(state.x, state.z, this.elapsedSec, this.setupRef.current.waveHeightM);
+    this.boatModel.update(state, this.setupRef.current, waveY, this.elapsedSec);
+    this.snapCameraToPlay();
   }
 
   private handleContextLost = (e: Event): void => {
@@ -390,13 +426,18 @@ export class DinghySceneController {
     const state = this.stateRef.current;
     const setup = this.setupRef.current;
 
-    this.audio.setPaused(phase === 'paused');
+    const cutsceneOpen = this.cutsceneActiveRef.current;
+    this.audio.setPaused(phase === 'paused' || cutsceneOpen);
 
-    if (phase !== 'paused') {
+    if (phase !== 'paused' && !cutsceneOpen) {
       this.elapsedSec += dt;
-      stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
+      this.rockGraceTimer = Math.max(0, this.rockGraceTimer - dt);
+      this.ribGraceTimer = Math.max(0, this.ribGraceTimer - dt);
+
+      const collision = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
         enableDynamicWind: true,
         autoDemoPilot: phase === 'title' || phase === 'finished',
+        worldTimeSec: this.elapsedSec,
       });
 
       const waveY = sampleWaveHeight(state.x, state.z, this.elapsedSec, setup.waveHeightM);
@@ -413,7 +454,7 @@ export class DinghySceneController {
         }
         model.root.visible = true;
         if (phase === 'playing' || phase === 'finished') {
-          stepFleetCompetitor(comp, setup, dt, true);
+          stepFleetCompetitor(comp, setup, dt, true, this.elapsedSec);
         }
         const aiWaveY = sampleWaveHeight(comp.state.x, comp.state.z, this.elapsedSec, setup.waveHeightM);
         model.update(comp.state, comp.setup, aiWaveY, this.elapsedSec);
@@ -429,6 +470,49 @@ export class DinghySceneController {
 
       if (phase === 'playing') {
         this.audio.update(state.awsKnots, state.speedKnots, state.luffing, state.isPlaning);
+
+        if (!state.isCapsized) {
+          this.capsizeCutsceneShown = false;
+        }
+
+        let triggeredCutscene: ArcadeCutsceneEvent | null = null;
+        if (collision.hitRocks && this.rockGraceTimer <= 0) {
+          this.hitCounts.rocks += 1;
+          this.rockGraceTimer = 2.5;
+          triggeredCutscene = {
+            type: 'rocks',
+            normalX: collision.normalX,
+            normalZ: collision.normalZ,
+            obstacleLabel: collision.obstacleLabel,
+            hitCount: this.hitCounts.rocks,
+          };
+        } else if (collision.hitSafetyRib && this.ribGraceTimer <= 0) {
+          this.hitCounts.safetyRib += 1;
+          this.ribGraceTimer = 3.0;
+          triggeredCutscene = {
+            type: 'safetyRib',
+            normalX: collision.normalX,
+            normalZ: collision.normalZ,
+            obstacleLabel: collision.obstacleLabel,
+            hitCount: this.hitCounts.safetyRib,
+          };
+        } else if (state.isCapsized && state.capsizeDurationSec >= 3.2 && !this.capsizeCutsceneShown) {
+          this.hitCounts.capsize += 1;
+          this.capsizeCutsceneShown = true;
+          triggeredCutscene = {
+            type: 'capsize',
+            normalX: 0,
+            normalZ: 1,
+            obstacleLabel: null,
+            hitCount: this.hitCounts.capsize,
+          };
+        }
+
+        if (triggeredCutscene) {
+          this.audio.playArcadeHazardSound(triggeredCutscene.type);
+          this.callbacks.onArcadeCutscene(triggeredCutscene);
+        }
+
         if (state.raceFinished && !this.finishNotified) {
           this.finishNotified = true;
           this.callbacks.onRaceFinish(

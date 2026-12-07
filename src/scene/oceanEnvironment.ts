@@ -15,6 +15,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BoatState, SailorSetup } from '../sim/dinghyTypes';
 import { COURSE_MARKS, clamp } from '../sim/dinghyPhysics';
 import { sampleWaveHeight, sampleWaveSlope } from '../sim/waveField';
+import {
+  DISTANT_HEADLANDS,
+  GRANITE_SKERRY_REEFS,
+  MARTELLO_ISLAND_SPEC,
+  WEST_SHORE_SPEC,
+  sampleSafetyRibKinematics,
+} from '../sim/worldObstacles';
 import { createWaterBumpTexture } from './textures';
 import { SafetyRibHandle, buildSafetyRibModel } from './safetyRibModel';
 
@@ -544,22 +551,13 @@ export class OceanEnvironment {
 
     // A. Iconic Low Offshore Rocky Island with Round Granite Martello Tower (framed cleanly in the NW horizon!)
     const martelloIsland = new THREE.Group();
-    martelloIsland.position.set(-225, -1.8, -265);
-    martelloIsland.rotation.y = 0.65;
+    martelloIsland.position.set(MARTELLO_ISLAND_SPEC.x, MARTELLO_ISLAND_SPEC.y, MARTELLO_ISLAND_SPEC.z);
+    martelloIsland.rotation.y = MARTELLO_ISLAND_SPEC.rotY;
 
-    const islandStones: Array<[number, number, number, number, number, number]> = [
-      [0, 2.2, 0, 74, 8.5, 34],
-      [-56, 1.2, 6, 46, 5.4, 24],
-      [54, 1.4, -4, 48, 5.8, 26],
-      [-92, 0.3, 10, 32, 3.0, 18],
-      [88, 0.4, 8, 30, 3.2, 19],
-      [-24, 0.6, 22, 16, 2.6, 14],
-      [34, 0.5, 20, 14, 2.4, 13],
-    ];
-    for (const [x, y, z, sx, sy, sz] of islandStones) {
+    for (const st of MARTELLO_ISLAND_SPEC.stones) {
       const rock = new THREE.Mesh(islandRockGeo, darkGraniteMat);
-      rock.position.set(x, y, z);
-      rock.scale.set(sx, sy, sz);
+      rock.position.set(st.x, st.y, st.z);
+      rock.scale.set(st.sx, st.sy, st.sz);
       martelloIsland.add(rock);
     }
 
@@ -586,63 +584,79 @@ export class OceanEnvironment {
 
     scene.add(martelloIsland);
 
+    // A2. Offshore Granite Skerry Reefs (low tide rocks off the island channel with foam ring)
+    const skerryFoamGeo = new THREE.RingGeometry(7.2, 9.6, 20);
+    skerryFoamGeo.rotateX(-Math.PI / 2);
+    const skerryFoamMat = new THREE.MeshBasicMaterial({
+      color: 0xd9e4e8,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    this.disposables.push(skerryFoamGeo, skerryFoamMat);
+    for (const reef of GRANITE_SKERRY_REEFS) {
+      const reefGrp = new THREE.Group();
+      reefGrp.position.set(reef.x, 0, reef.z);
+      reefGrp.rotation.y = reef.rotY;
+      for (const rk of reef.rocks) {
+        const mesh = new THREE.Mesh(islandRockGeo, darkGraniteMat);
+        mesh.position.set(rk.x, rk.y, rk.z);
+        mesh.scale.set(rk.sx, rk.sy, rk.sz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        reefGrp.add(mesh);
+      }
+      const foam = new THREE.Mesh(skerryFoamGeo, skerryFoamMat);
+      foam.position.y = 0.08;
+      foam.scale.set(1.25, 1, 0.9);
+      reefGrp.add(foam);
+      scene.add(reefGrp);
+    }
+
     // B. Natural Sloping Granite Coastal Headland, Stone Seawall Promenade & Shoreline Boulders (Far Western Coast)
     const westShore = new THREE.Group();
-    westShore.position.set(-485, -2.0, 95);
-    westShore.rotation.y = 0.35;
+    westShore.position.set(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.y, WEST_SHORE_SPEC.z);
+    westShore.rotation.y = WEST_SHORE_SPEC.rotY;
 
-    const headlandRockPts: Array<[number, number, number, number, number, number]> = [
-      [-45, 9, -70, 58, 22, 95],
-      [-52, 11, 20, 64, 26, 105],
-      [-42, 7, 115, 52, 18, 85],
-    ];
-    for (const [x, y, z, sx, sy, sz] of headlandRockPts) {
-      const bluff = new THREE.Mesh(islandRockGeo, darkGraniteMat);
-      bluff.position.set(x, y, z);
-      bluff.scale.set(sx, sy, sz);
-      westShore.add(bluff);
+    for (const bluff of WEST_SHORE_SPEC.headlandBluffs) {
+      const bluffMesh = new THREE.Mesh(islandRockGeo, darkGraniteMat);
+      bluffMesh.position.set(bluff.x, bluff.y, bluff.z);
+      bluffMesh.scale.set(bluff.sx, bluff.sy, bluff.sz);
+      westShore.add(bluffMesh);
 
       const turf = new THREE.Mesh(turfCapGeo, coastalTurfMat);
-      turf.position.set(x - 6, y + sy * 0.45, z);
-      turf.scale.set(sx * 0.82, sy * 0.48, sz * 0.82);
+      turf.position.set(bluff.x - 6, bluff.y + bluff.sy * 0.45, bluff.z);
+      turf.scale.set(bluff.sx * 0.82, bluff.sy * 0.48, bluff.sz * 0.82);
       westShore.add(turf);
     }
 
     // Tapered weathered stone coastal seawall hugging the base of the cliff
-    const seawallGeo = new THREE.BoxGeometry(10, 11, 185);
+    const seawallGeo = new THREE.BoxGeometry(WEST_SHORE_SPEC.seawall.w, WEST_SHORE_SPEC.seawall.h, WEST_SHORE_SPEC.seawall.l);
     const seawall = new THREE.Mesh(seawallGeo, stoneWallMat);
-    seawall.position.set(2, 5.5, 10);
+    seawall.position.set(WEST_SHORE_SPEC.seawall.x, WEST_SHORE_SPEC.seawall.y, WEST_SHORE_SPEC.seawall.z);
     westShore.add(seawall);
 
     // Low concrete coastal slipway / walkway ledge along the rocks
-    const slipwayGeo = new THREE.BoxGeometry(11, 2.0, 195);
+    const slipwayGeo = new THREE.BoxGeometry(WEST_SHORE_SPEC.slipway.w, WEST_SHORE_SPEC.slipway.h, WEST_SHORE_SPEC.slipway.l);
     const slipway = new THREE.Mesh(slipwayGeo, slipwayConcreteMat);
-    slipway.position.set(11, 1.8, 12);
+    slipway.position.set(WEST_SHORE_SPEC.slipway.x, WEST_SHORE_SPEC.slipway.y, WEST_SHORE_SPEC.slipway.z);
     westShore.add(slipway);
 
     // Dark wet granite shoreline rocks along the water's edge
-    for (let i = 0; i < 14; i++) {
-      const bz = -85 + i * 14.5;
-      const bx = 20 + (i % 4) * 7.5;
-      const bScale = 2.8 + (i % 3) * 1.9;
+    for (const b of WEST_SHORE_SPEC.boulders) {
       const boulder = new THREE.Mesh(islandRockGeo, darkGraniteMat);
-      boulder.position.set(bx, 0.8 + (i % 2) * 0.6, bz);
-      boulder.scale.set(bScale * 1.3, bScale * 0.55, bScale * 1.1);
+      boulder.position.set(b.x, b.y, b.z);
+      boulder.scale.set(b.sx, b.sy, b.sz);
       westShore.add(boulder);
     }
 
     scene.add(westShore);
 
     // C. Distant Misty Granite Headlands (Howth / Bray Head silhouettes) across the far bay
-    const headlands: Array<{ x: number; z: number; rx: number; h: number; rz: number }> = [
-      { x: 260, z: -560, rx: 195, h: 36, rz: 95 },
-      { x: 580, z: -60, rx: 150, h: 28, rz: 190 },
-      { x: -120, z: -640, rx: 165, h: 24, rz: 85 },
-    ];
     const headlandGeo = new THREE.ConeGeometry(1, 1, 10);
     const headlandCapGeo = new THREE.ConeGeometry(0.76, 0.52, 10);
 
-    for (const hl of headlands) {
+    for (const hl of DISTANT_HEADLANDS) {
       const grp = new THREE.Group();
       const base = new THREE.Mesh(headlandGeo, darkGraniteMat);
       base.scale.set(hl.rx, hl.h, hl.rz);
@@ -847,16 +861,10 @@ export class OceanEnvironment {
     }
 
     // 4. Cruise Humber Assault Safety RIB along scenic regatta-watch patrol loop
-    const ribAngle = elapsedSec * 0.052 + 2.66;
-    const ribCenterX = 80;
-    const ribCenterZ = -24;
-    const ribRx = 58;
-    const ribRz = 102;
-    const ribX = ribCenterX + Math.cos(ribAngle) * ribRx;
-    const ribZ = ribCenterZ + Math.sin(ribAngle) * ribRz;
-    const ribDx = -Math.sin(ribAngle) * ribRx;
-    const ribDz = Math.cos(ribAngle) * ribRz;
-    const ribHeading = Math.atan2(ribDx, -ribDz);
+    const ribKin = sampleSafetyRibKinematics(elapsedSec);
+    const ribX = ribKin.x;
+    const ribZ = ribKin.z;
+    const ribHeading = ribKin.heading;
     const ribWaveY = sampleWaveHeight(ribX, ribZ, elapsedSec, waveH);
     const ribSlope = sampleWaveSlope(ribX, ribZ, elapsedSec, waveH);
     const ribFwdX = Math.sin(ribHeading);

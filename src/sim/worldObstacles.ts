@@ -1,0 +1,463 @@
+/**
+ * @file worldObstacles.ts
+ * @author Ruaidhrí Maxwell
+ *
+ * First coding project note:
+ * Putting the coastal islands, seawall, rocks, and Safety RIB patrol loop into one shared file
+ * means the Three.js scenery and the physics collision bounds always line up to the exact meter—
+ * no more sailing ghost-style right through solid granite or the rescue RIB!
+ */
+
+import { BoatState } from './dinghyTypes';
+
+export interface RockSpec {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+}
+
+export interface IslandLandmarkSpec {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  stones: RockSpec[];
+}
+
+export interface WestShoreSpec {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  headlandBluffs: RockSpec[];
+  seawall: { x: number; y: number; z: number; w: number; h: number; l: number };
+  slipway: { x: number; y: number; z: number; w: number; h: number; l: number };
+  boulders: RockSpec[];
+}
+
+export interface HeadlandSpec {
+  x: number;
+  z: number;
+  rx: number;
+  h: number;
+  rz: number;
+}
+
+export interface SkerryReefSpec {
+  x: number;
+  z: number;
+  rotY: number;
+  rocks: RockSpec[];
+}
+
+export interface SafetyRibKinematics {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  heading: number;
+}
+
+export interface CollisionCheckResult {
+  hitRocks: boolean;
+  hitSafetyRib: boolean;
+  normalX: number;
+  normalZ: number;
+  obstacleLabel: string | null;
+}
+
+/** Offshore Martello Tower Island (NW bay, modeled after Dalkey Island) */
+export const MARTELLO_ISLAND_SPEC: IslandLandmarkSpec = {
+  x: -225,
+  y: -1.8,
+  z: -265,
+  rotY: 0.65,
+  stones: [
+    { x: 0, y: 2.2, z: 0, sx: 74, sy: 8.5, sz: 34 },
+    { x: -56, y: 1.2, z: 6, sx: 46, sy: 5.4, sz: 24 },
+    { x: 54, y: 1.4, z: -4, sx: 48, sy: 5.8, sz: 26 },
+    { x: -92, y: 0.3, z: 10, sx: 32, sy: 3.0, sz: 18 },
+    { x: 88, y: 0.4, z: 8, sx: 30, sy: 3.2, sz: 19 },
+    { x: -24, y: 0.6, z: 22, sx: 16, sy: 2.6, sz: 14 },
+    { x: 34, y: 0.5, z: 20, sx: 14, sy: 2.4, sz: 13 },
+  ],
+};
+
+/** Western coastal headland, stone seawall, slipway, and shoreline boulders */
+export const WEST_SHORE_SPEC: WestShoreSpec = (() => {
+  const boulders: RockSpec[] = [];
+  for (let i = 0; i < 14; i++) {
+    const bz = -85 + i * 14.5;
+    const bx = 20 + (i % 4) * 7.5;
+    const bScale = 2.8 + (i % 3) * 1.9;
+    boulders.push({
+      x: bx,
+      y: 0.8 + (i % 2) * 0.6,
+      z: bz,
+      sx: bScale * 1.3,
+      sy: bScale * 0.55,
+      sz: bScale * 1.1,
+    });
+  }
+  return {
+    x: -485,
+    y: -2.0,
+    z: 95,
+    rotY: 0.35,
+    headlandBluffs: [
+      { x: -45, y: 9, z: -70, sx: 58, sy: 22, sz: 95 },
+      { x: -52, y: 11, z: 20, sx: 64, sy: 26, sz: 105 },
+      { x: -42, y: 7, z: 115, sx: 52, sy: 18, sz: 85 },
+    ],
+    seawall: { x: 2, y: 5.5, z: 10, w: 10, h: 11, l: 185 },
+    slipway: { x: 11, y: 1.8, z: 12, w: 11, h: 2.0, l: 195 },
+    boulders,
+  };
+})();
+
+/** Low offshore granite skerry outcrops well clear of racing laylines, guarding the NW channel to Martello Island */
+export const GRANITE_SKERRY_REEFS: SkerryReefSpec[] = [
+  {
+    x: -146,
+    z: -158,
+    rotY: 0.42,
+    rocks: [
+      { x: 0, y: 0.6, z: 0, sx: 8.5, sy: 2.6, sz: 5.8 },
+      { x: -9.5, y: 0.2, z: 4.5, sx: 5.2, sy: 1.8, sz: 4.2 },
+      { x: 8.2, y: 0.1, z: -3.6, sx: 4.6, sy: 1.5, sz: 3.8 },
+    ],
+  },
+];
+
+/** Distant misty granite headlands ringing the outer bay */
+export const DISTANT_HEADLANDS: HeadlandSpec[] = [
+  { x: 260, z: -560, rx: 195, h: 36, rz: 95 },
+  { x: 580, z: -60, rx: 150, h: 28, rz: 190 },
+  { x: -120, z: -640, rx: 165, h: 24, rz: 85 },
+];
+
+/**
+ * Deterministic Safety RIB patrol position and heading at any elapsed world time.
+ * Shared verbatim by OceanEnvironment (rendering) and physics collision detection.
+ */
+export function sampleSafetyRibKinematics(worldTimeSec: number): SafetyRibKinematics {
+  const ribAngle = worldTimeSec * 0.052 + 2.66;
+  const ribCenterX = 80;
+  const ribCenterZ = -24;
+  const ribRx = 58;
+  const ribRz = 102;
+  const x = ribCenterX + Math.cos(ribAngle) * ribRx;
+  const z = ribCenterZ + Math.sin(ribAngle) * ribRz;
+  const dx = -Math.sin(ribAngle) * ribRx;
+  const dz = Math.cos(ribAngle) * ribRz;
+  const heading = Math.atan2(dx, -dz);
+  return { x, z, dx, dz, heading };
+}
+
+interface WorldEllipseObstacle {
+  cx: number;
+  cz: number;
+  cosR: number;
+  sinR: number;
+  rx: number;
+  rz: number;
+  label: string;
+}
+
+interface WorldBoxObstacle {
+  cx: number;
+  cz: number;
+  cosR: number;
+  sinR: number;
+  halfW: number;
+  halfL: number;
+  label: string;
+}
+
+function buildStaticObstacles(): { ellipses: WorldEllipseObstacle[]; boxes: WorldBoxObstacle[] } {
+  const ellipses: WorldEllipseObstacle[] = [];
+  const boxes: WorldBoxObstacle[] = [];
+
+  const addGroupEllipse = (
+    gx: number,
+    gz: number,
+    rotY: number,
+    rock: RockSpec,
+    scaleFactor: number,
+    label: string,
+  ) => {
+    const cosR = Math.cos(-rotY);
+    const sinR = Math.sin(-rotY);
+    // Group rotation.y = rotY rotates local (lx, lz) -> (lx*cos(rotY) + lz*sin(rotY), -lx*sin(rotY) + lz*cos(rotY))
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
+    const cx = gx + rock.x * c + rock.z * s;
+    const cz = gz - rock.x * s + rock.z * c;
+    ellipses.push({
+      cx,
+      cz,
+      cosR,
+      sinR,
+      rx: Math.max(1.5, rock.sx * scaleFactor),
+      rz: Math.max(1.5, rock.sz * scaleFactor),
+      label,
+    });
+  };
+
+  for (const st of MARTELLO_ISLAND_SPEC.stones) {
+    addGroupEllipse(MARTELLO_ISLAND_SPEC.x, MARTELLO_ISLAND_SPEC.z, MARTELLO_ISLAND_SPEC.rotY, st, 0.94, 'Martello Island');
+  }
+
+  for (const bluff of WEST_SHORE_SPEC.headlandBluffs) {
+    addGroupEllipse(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.z, WEST_SHORE_SPEC.rotY, bluff, 0.92, 'Granite Bluff');
+  }
+  for (const boulder of WEST_SHORE_SPEC.boulders) {
+    addGroupEllipse(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.z, WEST_SHORE_SPEC.rotY, boulder, 0.94, 'Shoreline Rocks');
+  }
+
+  const addWestBox = (b: { x: number; z: number; w: number; l: number }, label: string) => {
+    const c = Math.cos(WEST_SHORE_SPEC.rotY);
+    const s = Math.sin(WEST_SHORE_SPEC.rotY);
+    boxes.push({
+      cx: WEST_SHORE_SPEC.x + b.x * c + b.z * s,
+      cz: WEST_SHORE_SPEC.z - b.x * s + b.z * c,
+      cosR: Math.cos(-WEST_SHORE_SPEC.rotY),
+      sinR: Math.sin(-WEST_SHORE_SPEC.rotY),
+      halfW: b.w * 0.5,
+      halfL: b.l * 0.5,
+      label,
+    });
+  };
+  addWestBox(WEST_SHORE_SPEC.seawall, 'Granite Seawall');
+  addWestBox(WEST_SHORE_SPEC.slipway, 'Coastal Slipway');
+
+  for (const reef of GRANITE_SKERRY_REEFS) {
+    for (const rk of reef.rocks) {
+      addGroupEllipse(reef.x, reef.z, reef.rotY, rk, 0.94, 'Granite Skerry');
+    }
+  }
+
+  for (const hl of DISTANT_HEADLANDS) {
+    ellipses.push({
+      cx: hl.x,
+      cz: hl.z,
+      cosR: 1,
+      sinR: 0,
+      rx: hl.rx * 0.88,
+      rz: hl.rz * 0.88,
+      label: 'Coastal Headland',
+    });
+  }
+
+  return { ellipses, boxes };
+}
+
+const STATIC_OBSTACLES = buildStaticObstacles();
+
+const HULL_PROBES: Array<{ fwdOffset: number; radius: number }> = [
+  { fwdOffset: 1.55, radius: 0.42 },
+  { fwdOffset: 0.0, radius: 0.72 },
+  { fwdOffset: -1.55, radius: 0.58 },
+];
+
+const RIB_PROBES: Array<{ fwdOffset: number; radius: number }> = [
+  { fwdOffset: 1.75, radius: 0.96 },
+  { fwdOffset: 0.0, radius: 1.24 },
+  { fwdOffset: -1.85, radius: 1.15 },
+];
+
+/**
+ * Checks and resolves solid hull collisions against islands, rocks, seawall, headlands,
+ * and the moving Humber Assault Safety RIB so boats physically deflect instead of clipping.
+ */
+export function resolveDinghyCollisions(
+  state: BoatState,
+  worldTimeSec: number,
+  options?: { bounceRestitution?: number },
+): CollisionCheckResult {
+  const bounce = options?.bounceRestitution ?? 0.25;
+  const fwdX = Math.sin(state.heading);
+  const fwdZ = -Math.cos(state.heading);
+
+  let hitRocks = false;
+  let hitSafetyRib = false;
+  let lastNormalX = 0;
+  let lastNormalZ = 0;
+  let obstacleLabel: string | null = null;
+
+  const pushAndReflect = (nx: number, nz: number, overlap: number, kind: 'rock' | 'rib', label: string) => {
+    if (overlap <= 0) return;
+    state.x += nx * overlap;
+    state.z += nz * overlap;
+
+    const vn = state.vx * nx + state.vz * nz;
+    if (vn < 0) {
+      state.vx -= (1 + bounce) * vn * nx;
+      state.vz -= (1 + bounce) * vn * nz;
+    }
+    state.vx *= 0.48;
+    state.vz *= 0.48;
+    state.yawRate *= 0.35;
+
+    lastNormalX = nx;
+    lastNormalZ = nz;
+    obstacleLabel = label;
+    if (kind === 'rock') hitRocks = true;
+    else hitSafetyRib = true;
+  };
+
+  // 1. Static coastal rocks, Martello island, seawall, slipway & headlands
+  for (const probe of HULL_PROBES) {
+    const px = state.x + fwdX * probe.fwdOffset;
+    const pz = state.z + fwdZ * probe.fwdOffset;
+
+    for (const el of STATIC_OBSTACLES.ellipses) {
+      // Quick broadphase AABB reject
+      const maxR = Math.max(el.rx, el.rz) + probe.radius;
+      const dxW = px - el.cx;
+      const dzW = pz - el.cz;
+      if (Math.abs(dxW) > maxR || Math.abs(dzW) > maxR) continue;
+
+      // Transform probe center into obstacle local XZ (inverse of group rotation.y)
+      const lx = dxW * el.cosR + dzW * el.sinR;
+      const lz = -dxW * el.sinR + dzW * el.cosR;
+
+      const erx = el.rx + probe.radius;
+      const erz = el.rz + probe.radius;
+      const nxNorm = lx / erx;
+      const nzNorm = lz / erz;
+      const dNorm = Math.hypot(nxNorm, nzNorm);
+      if (dNorm < 1.0) {
+        let localNx = dNorm > 1e-5 ? nxNorm / erx / dNorm : 0;
+        let localNz = dNorm > 1e-5 ? nzNorm / erz / dNorm : 1;
+        const nLen = Math.hypot(localNx, localNz) || 1;
+        localNx /= nLen;
+        localNz /= nLen;
+        const penLocal = (1.0 - dNorm) * Math.min(erx, erz);
+        const overlap = Math.max(penLocal + 0.04, 0.06);
+
+        // Rotate normal back to world XZ
+        const wx = localNx * el.cosR - localNz * el.sinR;
+        const wz = localNx * el.sinR + localNz * el.cosR;
+        pushAndReflect(wx, wz, overlap, 'rock', el.label);
+      }
+    }
+
+    for (const box of STATIC_OBSTACLES.boxes) {
+      const maxExtent = Math.hypot(box.halfW, box.halfL) + probe.radius;
+      const dxW = px - box.cx;
+      const dzW = pz - box.cz;
+      if (Math.abs(dxW) > maxExtent || Math.abs(dzW) > maxExtent) continue;
+
+      const lx = dxW * box.cosR + dzW * box.sinR;
+      const lz = -dxW * box.sinR + dzW * box.cosR;
+
+      const clampedX = Math.max(-box.halfW, Math.min(box.halfW, lx));
+      const clampedZ = Math.max(-box.halfL, Math.min(box.halfL, lz));
+      const diffX = lx - clampedX;
+      const diffZ = lz - clampedZ;
+      const dist = Math.hypot(diffX, diffZ);
+
+      if (dist < probe.radius) {
+        let localNx = 0;
+        let localNz = 1;
+        let overlap = probe.radius - dist;
+        if (dist > 1e-4) {
+          localNx = diffX / dist;
+          localNz = diffZ / dist;
+        } else {
+          // Deep inside box: push out nearest face
+          const penX = box.halfW - Math.abs(lx);
+          const penZ = box.halfL - Math.abs(lz);
+          if (penX < penZ) {
+            localNx = lx >= 0 ? 1 : -1;
+            localNz = 0;
+            overlap = penX + probe.radius;
+          } else {
+            localNx = 0;
+            localNz = lz >= 0 ? 1 : -1;
+            overlap = penZ + probe.radius;
+          }
+        }
+        const wx = localNx * box.cosR - localNz * box.sinR;
+        const wz = localNx * box.sinR + localNz * box.cosR;
+        pushAndReflect(wx, wz, overlap + 0.04, 'rock', box.label);
+      }
+    }
+  }
+
+  // 2. Moving Humber Assault Safety RIB
+  const rib = sampleSafetyRibKinematics(worldTimeSec);
+  const quickRibDist = Math.hypot(state.x - rib.x, state.z - rib.z);
+  if (quickRibDist < 6.0) {
+    const ribFwdX = Math.sin(rib.heading);
+    const ribFwdZ = -Math.cos(rib.heading);
+
+    for (const hProbe of HULL_PROBES) {
+      const hx = state.x + fwdX * hProbe.fwdOffset;
+      const hz = state.z + fwdZ * hProbe.fwdOffset;
+
+      for (const rProbe of RIB_PROBES) {
+        const rx = rib.x + ribFwdX * rProbe.fwdOffset;
+        const rz = rib.z + ribFwdZ * rProbe.fwdOffset;
+        const dx = hx - rx;
+        const dz = hz - rz;
+        const dist = Math.hypot(dx, dz);
+        const minDist = hProbe.radius + rProbe.radius;
+        if (dist < minDist) {
+          const nx = dist > 1e-4 ? dx / dist : -ribFwdZ;
+          const nz = dist > 1e-4 ? dz / dist : ribFwdX;
+          pushAndReflect(nx, nz, minDist - dist + 0.08, 'rib', 'Safety RIB');
+        }
+      }
+    }
+  }
+
+  return {
+    hitRocks,
+    hitSafetyRib,
+    normalX: lastNormalX,
+    normalZ: lastNormalZ,
+    obstacleLabel,
+  };
+}
+
+/**
+ * Safely repositions and stops the player dinghy clear into open water after recovering from
+ * hitting rocks or the Safety RIB so gameplay resumes cleanly without immediately re-colliding.
+ */
+export function clearDinghyFromHazard(
+  state: BoatState,
+  hazard: 'rocks' | 'safetyRib',
+  normalX: number,
+  normalZ: number,
+): void {
+  const len = Math.hypot(normalX, normalZ);
+  const nx = len > 1e-4 ? normalX / len : 0;
+  const nz = len > 1e-4 ? normalZ / len : 1;
+  const pushDist = hazard === 'rocks' ? 7.5 : 5.5;
+
+  state.x += nx * pushDist;
+  state.z += nz * pushDist;
+  state.vx = 0;
+  state.vz = 0;
+  state.yawRate = 0;
+  state.heelAngle = 0;
+  state.heelVel = 0;
+  state.pitchAngle = 0;
+  state.pitchVel = 0;
+  state.isCapsized = false;
+  state.capsizeDurationSec = 0;
+  state.controls.mainsheet = Math.min(state.controls.mainsheet, 0.45);
+  state.rudderAngle = 0;
+
+  // Turn bow away from the hazard if currently pointed into it
+  const fwdX = Math.sin(state.heading);
+  const fwdZ = -Math.cos(state.heading);
+  if (fwdX * nx + fwdZ * nz < -0.15) {
+    state.heading = Math.atan2(nx, -nz);
+  }
+}

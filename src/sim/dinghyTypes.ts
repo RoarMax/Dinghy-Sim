@@ -11,6 +11,16 @@ export type DinghyRigClass = 'RIG470' | 'RIG576' | 'RIG706';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'finished';
 
+export type ArcadeCutsceneType = 'rocks' | 'safetyRib' | 'capsize';
+
+export interface ArcadeCutsceneEvent {
+  type: ArcadeCutsceneType;
+  normalX: number;
+  normalZ: number;
+  obstacleLabel?: string | null;
+  hitCount: number;
+}
+
 export type CameraMode = 'chase' | 'firstPerson' | 'helm' | 'tactical' | 'orbit' | 'safetyRib';
 
 export type CourseMode = 'practice' | 'olympic' | 'fleet';
@@ -241,6 +251,7 @@ export interface BoatState {
   isPlaning: boolean;
   isSurfingWave: boolean;
   isCapsized: boolean;
+  capsizeDurationSec: number;
   telltaleWindward: number; // 0 = stalled/lifting, 1 = streaming cleanly
   telltaleLeeward: number; // 0 = stalled, 1 = streaming cleanly
   // Course & Race tracking

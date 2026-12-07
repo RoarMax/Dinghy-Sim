@@ -22,6 +22,7 @@ import {
   SailorSetup,
 } from './dinghyTypes';
 import { sampleWaveSlope } from './waveField';
+import { CollisionCheckResult, resolveDinghyCollisions } from './worldObstacles';
 
 export const HULL_MASS_KG = 59; // 4.2m fiberglass dinghy hull + spars
 export const KNOTS_PER_MS = 1.943844;
@@ -270,6 +271,7 @@ export function createInitialBoatState(
     isPlaning: false,
     isSurfingWave: false,
     isCapsized: false,
+    capsizeDurationSec: 0,
     telltaleWindward: 0.95,
     telltaleLeeward: 0.95,
     activeLegIndex: 0,
@@ -294,6 +296,7 @@ export function createInitialBoatState(
 /** Right a capsized dinghy smoothly */
 export function rightCapsizedBoat(state: BoatState): void {
   state.isCapsized = false;
+  state.capsizeDurationSec = 0;
   state.heelAngle = 0;
   state.heelVel = 0;
   state.pitchAngle = 0;
@@ -315,12 +318,18 @@ export function stepDinghyPhysics(
   setup: SailorSetup,
   inputs: ControlInputs,
   rawDt: number,
-  options?: { enableDynamicWind?: boolean; autoDemoPilot?: boolean; performanceScale?: number },
-): void {
+  options?: {
+    enableDynamicWind?: boolean;
+    autoDemoPilot?: boolean;
+    performanceScale?: number;
+    worldTimeSec?: number;
+  },
+): CollisionCheckResult {
   const dt = clamp(rawDt, 0.001, 0.05);
   const enableDynamicWind = options?.enableDynamicWind ?? true;
   const autoDemoPilot = options?.autoDemoPilot ?? false;
   const performanceScale = options?.performanceScale ?? 1.0;
+  const worldTimeSec = options?.worldTimeSec ?? state.sessionTimeSec;
 
   state.sessionTimeSec += dt;
   const rig = DINGHY_RIG_SPECS[setup.rigClass];
@@ -485,8 +494,12 @@ export function stepDinghyPhysics(
 
   // 6. Capsize early exit
   if (state.isCapsized) {
+    state.capsizeDurationSec += dt;
     state.vx *= Math.exp(-3.2 * dt);
     state.vz *= Math.exp(-3.2 * dt);
+    state.x += state.vx * dt;
+    state.z += state.vz * dt;
+    const capsizeCol = resolveDinghyCollisions(state, worldTimeSec);
     state.yawRate *= Math.exp(-4.0 * dt);
     state.heelAngle += (Math.sign(state.heelAngle || 1) * 1.48 - state.heelAngle) * Math.min(1, dt * 3);
     state.luffing = 0.2;
@@ -497,8 +510,9 @@ export function stepDinghyPhysics(
     state.speedKnots = Math.hypot(state.vx, state.vz) * KNOTS_PER_MS;
     state.vmgKnots = 0;
     updateCourseProgress(state, setup.courseMode);
-    return;
+    return capsizeCol;
   }
+  state.capsizeDurationSec = 0;
 
   // 7. Aerodynamic Lift & Drag
   // FIXED SIGN BUG: boomAngle carries `leewardSign`, so multiplying by `+leewardSign`
@@ -635,6 +649,9 @@ export function stepDinghyPhysics(
     state.z -= state.z * pushBack * 0.2;
   }
 
+  // Solid collision detection & physical separation against coastal rocks, islands, seawall & Safety RIB
+  const collisionResult = resolveDinghyCollisions(state, worldTimeSec);
+
   // 10. Heeling Moment vs Righting Moment (Forgiving & Enjoyable Masters Stability!)
   const effectiveCeHeight = rig.ceHeightM * (1 - downhaul * 0.12 - sailTwist * 0.18);
   const heelingMomentNm = aeroSideForce * effectiveCeHeight * Math.max(0.25, cosHeel);
@@ -759,6 +776,7 @@ export function stepDinghyPhysics(
   state.vmgKnots = vmgMs * KNOTS_PER_MS;
 
   updateCourseProgress(state, setup.courseMode);
+  return collisionResult;
 }
 
 function updateCourseProgress(state: BoatState, mode: CourseMode): void {

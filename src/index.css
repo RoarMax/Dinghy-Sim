@@ -10,6 +10,8 @@
     --font-display: 'Barlow Condensed', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --font-arcade: 'Press Start 2P', ui-monospace, monospace;
+    --font-arcade-body: 'VT323', ui-monospace, monospace;
   }
 
   html,
@@ -32,6 +34,29 @@
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.font-arcade {
+  font-family: var(--font-arcade);
+}
+
+.font-arcade-body {
+  font-family: var(--font-arcade-body);
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.arcade-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(15, 23, 42, 0.045) 0px,
+    rgba(15, 23, 42, 0.045) 2px,
+    transparent 2px,
+    transparent 4px
+  );
 }
 
 .hud-text-shadow {

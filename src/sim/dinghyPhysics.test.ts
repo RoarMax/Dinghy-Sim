@@ -578,3 +578,94 @@ test('direct HUD rudderTarget steers smoothly and auto-centers cleanly to 0 on r
   assert.ok(Math.abs(state.rudderAngle) < 0.02, `Expected rudder to cleanly center to 0 on release, got ${state.rudderAngle.toFixed(4)}`);
 });
 
+import {
+  GRANITE_SKERRY_REEFS,
+  MARTELLO_ISLAND_SPEC,
+  clearDinghyFromHazard,
+  resolveDinghyCollisions,
+  sampleSafetyRibKinematics,
+} from './worldObstacles';
+
+test('solid collision stops boat from clipping through Martello Island and Granite Skerry Reef', () => {
+  const setup = makeSetup({ baseWindKnots: 14, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+
+  // Sail directly toward the center of the Granite Skerry Reef from just seaward of it
+  const reef = GRANITE_SKERRY_REEFS[0];
+  state.x = reef.x + 11.5;
+  state.z = reef.z;
+  state.heading = (270 * Math.PI) / 180; // West (-X) straight into reef
+  state.vx = -4.2;
+  state.vz = 0;
+
+  let hitDetected = false;
+  const inputs = createEmptyInputs();
+  for (let i = 0; i < 40; i++) {
+    const col = stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+    if (col.hitRocks) {
+      hitDetected = true;
+      break;
+    }
+  }
+  assert.equal(hitDetected, true, 'Approaching granite skerry reef should register hitRocks collision');
+  assert.ok(state.x > reef.x + 6.5, `Boat must stay outside rock radius without clipping inside (got x=${state.x.toFixed(2)})`);
+
+  // Verify Martello Island perimeter blocks inward travel too
+  const islandState = createInitialBoatState(setup);
+  islandState.x = MARTELLO_ISLAND_SPEC.x;
+  islandState.z = MARTELLO_ISLAND_SPEC.z;
+  const islandCol = resolveDinghyCollisions(islandState, 0);
+  assert.equal(islandCol.hitRocks, true, 'Boat overlapping Martello Island should register hitRocks');
+
+  clearDinghyFromHazard(islandState, 'rocks', islandCol.normalX, islandCol.normalZ);
+  assert.equal(islandState.vx, 0);
+  assert.equal(islandState.isCapsized, false);
+});
+
+test('solid collision blocks clipping through moving Humber Safety RIB and clears safely', () => {
+  const setup = makeSetup({ baseWindKnots: 12, waveHeightM: 0.05 });
+  const state = createInitialBoatState(setup);
+  const worldTimeSec = 10.5;
+  const rib = sampleSafetyRibKinematics(worldTimeSec);
+
+  // Place player approaching right alongside the Safety RIB's starboard side
+  const rgtX = Math.cos(rib.heading);
+  const rgtZ = Math.sin(rib.heading);
+  state.x = rib.x + rgtX * 1.4;
+  state.z = rib.z + rgtZ * 1.4;
+  state.vx = -rgtX * 3.5;
+  state.vz = -rgtZ * 3.5;
+
+  const col = stepDinghyPhysics(state, setup, createEmptyInputs(), 0.025, {
+    enableDynamicWind: false,
+    worldTimeSec,
+  });
+
+  assert.equal(col.hitSafetyRib, true, 'Contacting moving Safety RIB should register hitSafetyRib collision');
+  const postDist = Math.hypot(state.x - rib.x, state.z - rib.z);
+  assert.ok(postDist >= 1.85, `Boat should be pushed cleanly outside Safety RIB collar (dist=${postDist.toFixed(2)}m)`);
+
+  clearDinghyFromHazard(state, 'safetyRib', col.normalX, col.normalZ);
+  const clearedDist = Math.hypot(state.x - rib.x, state.z - rib.z);
+  assert.ok(clearedDist > 6.5, `Recovery should place dinghy safely clear of RIB (dist=${clearedDist.toFixed(2)}m)`);
+});
+
+test('staying capsized accumulates capsizeDurationSec past WIPEOUT threshold and resets on righting', () => {
+  const setup = makeSetup({ rigClass: 'RIG706', weightKg: 54, baseWindKnots: 22 });
+  const state = createInitialBoatState(setup);
+  state.isCapsized = true;
+  state.heelAngle = 1.4;
+  const inputs = createEmptyInputs();
+
+  for (let i = 0; i < 140; i++) {
+    stepDinghyPhysics(state, setup, inputs, 0.025, { enableDynamicWind: false });
+  }
+  assert.equal(state.isCapsized, true);
+  assert.ok(state.capsizeDurationSec >= 3.4, `Expected sustained capsize duration >= 3.4s, got ${state.capsizeDurationSec.toFixed(2)}s`);
+
+  rightCapsizedBoat(state);
+  assert.equal(state.isCapsized, false);
+  assert.equal(state.capsizeDurationSec, 0);
+});
+
+

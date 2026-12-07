@@ -116,6 +116,7 @@ export function stepFleetCompetitor(
   playerSetup: SailorSetup,
   dt: number,
   enableDynamicWind = true,
+  worldTimeSec?: number,
 ): void {
   comp.setup.rigClass = playerSetup.rigClass;
   comp.setup.baseWindKnots = playerSetup.baseWindKnots;
@@ -182,6 +183,7 @@ export function stepFleetCompetitor(
   stepDinghyPhysics(s, comp.setup, _aiInputs, dt, {
     enableDynamicWind,
     performanceScale: profile.performanceScale * comp.skillJitter,
+    worldTimeSec,
   });
 
   if (s.raceFinished && !comp.finished) {

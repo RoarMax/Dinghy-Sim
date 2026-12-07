@@ -7,6 +7,8 @@
  * Web Audio API to synthesize live wind rush, hull water spray, and sail luffing!
  */
 
+import { ArcadeCutsceneType } from '../sim/dinghyTypes';
+
 export class SailingAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -144,6 +146,40 @@ export class SailingAudioEngine {
       const luffVol = luffing > 0.1 ? Math.min(0.26, luffing * 0.24 * Math.min(1.2, awsKnots / 12)) : 0;
       this.luffGain.gain.setTargetAtTime(luffVol, now, 0.06);
       this.luffLfo.frequency.setTargetAtTime(7 + awsKnots * 0.28, now, 0.1);
+    }
+  }
+
+  public playArcadeHazardSound(type: ArcadeCutsceneType): void {
+    if (!this.initialized || !this.ctx || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      if (type === 'capsize') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(620, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.42);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.46);
+      } else {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(type === 'rocks' ? 190 : 250, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.28);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.31);
+      }
+    } catch {
+      // Ignore Web Audio errors in headless environments
     }
   }
 

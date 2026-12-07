@@ -34,6 +34,7 @@ interface SailingHudProps {
   dockCollapsed: boolean;
   setupOpen: boolean;
   compassVisible: boolean;
+  hideCapsizePrompt?: boolean;
   referenceWindDirDeg: number;
   hasCustomRef: boolean;
   shiftHistory: number[];
@@ -85,6 +86,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
   dockCollapsed,
   setupOpen,
   compassVisible,
+  hideCapsizePrompt = false,
   referenceWindDirDeg,
   hasCustomRef,
   shiftHistory,
@@ -549,7 +551,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
       )}
 
       {/* CAPSIZE RECOVERY PROMPT */}
-      {state.isCapsized && (
+      {state.isCapsized && !hideCapsizePrompt && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#091624]/95 border border-amber-400/70 rounded-lg px-6 py-4 shadow-2xl pointer-events-auto flex flex-col items-center gap-3">
           <div className="font-display text-3xl font-bold text-amber-400 tracking-wide">
             CAPSIZED

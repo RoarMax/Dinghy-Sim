@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArcadeCutsceneEvent,
   AutoTrimConfig,
   BoatState,
   CameraMode,
@@ -34,6 +35,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { SailingHud } from './components/SailingHud';
 import { PauseModal } from './components/PauseModal';
 import { RaceFinishModal } from './components/RaceFinishModal';
+import { ArcadeCutsceneModal } from './components/ArcadeCutsceneModal';
 
 const DEFAULT_SETUP: SailorSetup = {
   rigClass: 'RIG576',
@@ -56,6 +58,25 @@ function getInitialPhase(): GamePhase {
   return 'title';
 }
 
+function getInitialCutscene(): ArcadeCutsceneEvent | null {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      const c = params.get('cutscene');
+      if (c === 'rocks' || c === 'safetyRib' || c === 'capsize') {
+        return {
+          type: c,
+          normalX: 0,
+          normalZ: 1,
+          obstacleLabel: c === 'rocks' ? 'Granite Skerry' : c === 'safetyRib' ? 'Safety RIB' : null,
+          hitCount: 1,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 export default function App() {
   const [setup, setSetup] = useState<SailorSetup>(DEFAULT_SETUP);
   const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
@@ -68,6 +89,7 @@ export default function App() {
   const [shiftHistory, setShiftHistory] = useState<number[]>([0]);
   const [hudState, setHudState] = useState<BoatState>(() => createInitialBoatState(DEFAULT_SETUP));
   const [standings, setStandings] = useState<RaceStanding[]>([]);
+  const [activeCutscene, setActiveCutscene] = useState<ArcadeCutsceneEvent | null>(getInitialCutscene);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<DinghySceneController | null>(null);
@@ -77,6 +99,8 @@ export default function App() {
   const inputsRef = useRef<ControlInputs>(createEmptyInputs());
   const phaseRef = useRef<GamePhase>(phase);
   const cameraModeRef = useRef<CameraMode>(cameraMode);
+  const cutsceneActiveRef = useRef<boolean>(activeCutscene !== null);
+  const activeCutsceneRef = useRef<ArcadeCutsceneEvent | null>(activeCutscene);
   const customWindRef = useRef<number | null>(null);
   const lastShiftSampleSecRef = useRef<number>(-99);
 
@@ -92,6 +116,11 @@ export default function App() {
   useEffect(() => {
     cameraModeRef.current = cameraMode;
   }, [cameraMode]);
+
+  useEffect(() => {
+    activeCutsceneRef.current = activeCutscene;
+    cutsceneActiveRef.current = activeCutscene !== null;
+  }, [activeCutscene]);
 
   const clearInputs = useCallback(() => {
     const inp = inputsRef.current;
@@ -119,6 +148,9 @@ export default function App() {
     const fleet = createFleetCompetitors(nextSetup);
     stateRef.current = fresh;
     competitorsRef.current = fleet;
+    activeCutsceneRef.current = null;
+    cutsceneActiveRef.current = false;
+    setActiveCutscene(null);
     customWindRef.current = null;
     setCustomWindRefDeg(null);
     lastShiftSampleSecRef.current = -99;
@@ -220,6 +252,23 @@ export default function App() {
     });
   }, []);
 
+  const handleRecoverCutscene = useCallback(() => {
+    const current = activeCutsceneRef.current;
+    if (!current) return;
+    clearInputs();
+    controllerRef.current?.recoverFromCutscene(current);
+    activeCutsceneRef.current = null;
+    cutsceneActiveRef.current = false;
+    setActiveCutscene(null);
+    setHudState({
+      ...stateRef.current,
+      controls: { ...stateRef.current.controls },
+      autoTrim: { ...stateRef.current.autoTrim },
+      recommendedTrim: { ...stateRef.current.recommendedTrim },
+      body: { ...stateRef.current.body },
+    });
+  }, [clearInputs]);
+
   const handleControlChange = useCallback(<K extends keyof RigControls>(key: K, val: number) => {
     stateRef.current.controls[key] = val;
     if (key === 'vang') stateRef.current.autoTrim.vang = false;
@@ -298,7 +347,7 @@ export default function App() {
 
     const controller = new DinghySceneController(
       container,
-      { stateRef, setupRef, inputsRef, phaseRef, cameraModeRef, competitorsRef },
+      { stateRef, setupRef, inputsRef, phaseRef, cameraModeRef, competitorsRef, cutsceneActiveRef },
       {
         onHudUpdate: (snapshot, nextStandings) => {
           setHudState(snapshot);
@@ -319,6 +368,12 @@ export default function App() {
           document.body.dataset.state = 'gameover';
           phaseRef.current = 'finished';
           setPhase('finished');
+        },
+        onArcadeCutscene: (event) => {
+          clearInputs();
+          activeCutsceneRef.current = event;
+          cutsceneActiveRef.current = true;
+          setActiveCutscene(event);
         },
       },
     );
@@ -401,6 +456,14 @@ export default function App() {
 
       if (phaseRef.current !== 'playing') return;
 
+      if (activeCutsceneRef.current) {
+        if (e.code === 'KeyT' || e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          handleRecoverCutscene();
+        }
+        return;
+      }
+
       if (e.code === 'KeyB') {
         e.preventDefault();
         handleCycleCamera();
@@ -474,6 +537,7 @@ export default function App() {
     handleCycleCamera,
     handleLaunch,
     handlePause,
+    handleRecoverCutscene,
     handleResume,
     handleRightBoat,
     handleToggleMute,
@@ -505,6 +569,7 @@ export default function App() {
           dockCollapsed={dockCollapsed}
           setupOpen={setupOpen}
           compassVisible={compassVisible}
+          hideCapsizePrompt={activeCutscene !== null}
           referenceWindDirDeg={customWindRefDeg ?? setup.baseWindDirDeg}
           hasCustomRef={customWindRefDeg !== null}
           shiftHistory={shiftHistory}
@@ -524,6 +589,13 @@ export default function App() {
           onBodyChange={handleBodyChange}
           onSteerHold={handleSteerHold}
           onRudderTargetChange={handleRudderTargetChange}
+        />
+      )}
+
+      {phase === 'playing' && activeCutscene && (
+        <ArcadeCutsceneModal
+          event={activeCutscene}
+          onRecover={handleRecoverCutscene}
         />
       )}
 
