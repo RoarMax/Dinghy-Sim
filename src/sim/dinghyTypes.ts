@@ -136,7 +136,7 @@ export const DINGHY_RIG_SPECS: Record<DinghyRigClass, DinghyRigSpec> = {
     mastStiffness: 1.12,
     idealWeightRangeKg: [85, 120],
     accentHex: '#a855f7',
-    description: 'Rooster 8.1 composite rig: an 8.10 m² (87.2 sq ft) laminate sail on a stiffer, taller spar. Big horsepower upwind for heavy sailors who can hike it flat.',
+    description: '8.1 composite rig: an 8.10 m² (87.2 sq ft) laminate sail on a stiffer, taller spar. Big horsepower upwind for heavy sailors who can hike it flat.',
   },
 };
 
