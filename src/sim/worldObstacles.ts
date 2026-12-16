@@ -27,17 +27,6 @@ export interface IslandLandmarkSpec {
   stones: RockSpec[];
 }
 
-export interface WestShoreSpec {
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-  headlandBluffs: RockSpec[];
-  seawall: { x: number; y: number; z: number; w: number; h: number; l: number };
-  slipway: { x: number; y: number; z: number; w: number; h: number; l: number };
-  boulders: RockSpec[];
-}
-
 export interface HeadlandSpec {
   x: number;
   z: number;
@@ -69,60 +58,99 @@ export interface CollisionCheckResult {
   obstacleLabel: string | null;
 }
 
-/** Offshore Martello Tower Island (NW bay, modeled after Dalkey Island) */
-export const MARTELLO_ISLAND_SPEC: IslandLandmarkSpec = {
-  x: -225,
-  y: -1.8,
-  z: -265,
-  rotY: 0.65,
+export interface PierSegmentSpec {
+  x: number;
+  z: number;
+  w: number;
+  l: number;
+  rotY: number;
+}
+
+export interface SkerriesHarbourSpec {
+  x: number;
+  z: number;
+  rotY: number;
+  redIslandBluffs: RockSpec[];
+  martelloPos: { x: number; y: number; z: number };
+  pierSegments: PierSegmentSpec[];
+  southStrand: { x: number; z: number; rx: number; rz: number; h: number; rotY: number };
+}
+
+export interface RockabillSpec {
+  x: number;
+  z: number;
+  rotY: number;
+  cowRock: RockSpec;
+  calfRock: RockSpec;
+}
+
+/** Red Island Headland, Martello Tower, Skerries Harbour Pier & South Strand (West / South-West) */
+export const SKERRIES_HARBOUR_SPEC: SkerriesHarbourSpec = {
+  x: -340,
+  z: 110,
+  rotY: 0.18,
+  redIslandBluffs: [
+    { x: -35, y: 1.5, z: 10, sx: 145, sy: 13.5, sz: 115 },
+    { x: -85, y: 1.0, z: 85, sx: 120, sy: 10.5, sz: 95 },
+  ],
+  martelloPos: { x: -38, y: 12.2, z: 6 },
+  pierSegments: [
+    { x: 92, z: -38, w: 9.5, l: 58, rotY: -0.52 },
+    { x: 142, z: -60, w: 9.5, l: 54, rotY: -0.22 },
+    { x: 192, z: -62, w: 9.5, l: 48, rotY: 0.18 },
+  ],
+  southStrand: { x: 85, z: 245, rx: 240, rz: 125, h: 8.5, rotY: -0.46 },
+};
+
+/** Shenick Island (low flat grassy island with dark intertidal rocks, South-East) */
+export const SHENICK_ISLAND_SPEC: IslandLandmarkSpec = {
+  x: 340,
+  y: -0.5,
+  z: 390,
+  rotY: 0.32,
   stones: [
-    { x: 0, y: 2.2, z: 0, sx: 74, sy: 8.5, sz: 34 },
-    { x: -56, y: 1.2, z: 6, sx: 46, sy: 5.4, sz: 24 },
-    { x: 54, y: 1.4, z: -4, sx: 48, sy: 5.8, sz: 26 },
-    { x: -92, y: 0.3, z: 10, sx: 32, sy: 3.0, sz: 18 },
-    { x: 88, y: 0.4, z: 8, sx: 30, sy: 3.2, sz: 19 },
-    { x: -24, y: 0.6, z: 22, sx: 16, sy: 2.6, sz: 14 },
-    { x: 34, y: 0.5, z: 20, sx: 14, sy: 2.4, sz: 13 },
+    { x: 0, y: 0.8, z: 0, sx: 135, sy: 7.2, sz: 82 },
+    { x: -75, y: 0.3, z: 18, sx: 55, sy: 4.0, sz: 42 },
   ],
 };
 
-/** Western coastal headland, stone seawall, slipway, and shoreline boulders */
-export const WEST_SHORE_SPEC: WestShoreSpec = (() => {
-  const boulders: RockSpec[] = [];
-  for (let i = 0; i < 14; i++) {
-    const bz = -85 + i * 14.5;
-    const bx = 20 + (i % 4) * 7.5;
-    const bScale = 2.8 + (i % 3) * 1.9;
-    boulders.push({
-      x: bx,
-      y: 0.8 + (i % 2) * 0.6,
-      z: bz,
-      sx: bScale * 1.3,
-      sy: bScale * 0.55,
-      sz: bScale * 1.1,
-    });
-  }
-  return {
-    x: -485,
-    y: -2.0,
-    z: 95,
-    rotY: 0.35,
-    headlandBluffs: [
-      { x: -45, y: 9, z: -70, sx: 58, sy: 22, sz: 95 },
-      { x: -52, y: 11, z: 20, sx: 64, sy: 26, sz: 105 },
-      { x: -42, y: 7, z: 115, sx: 52, sy: 18, sz: 85 },
+/** Colt Island & St Patrick's Island (low rocky islands off the eastern course) */
+export const EASTERN_ISLANDS_SPEC: Array<IslandLandmarkSpec & { label: string }> = [
+  {
+    label: 'Colt Island',
+    x: 490,
+    y: -0.5,
+    z: 65,
+    rotY: -0.22,
+    stones: [{ x: 0, y: 0.6, z: 0, sx: 92, sy: 6.2, sz: 54 }],
+  },
+  {
+    label: "St Patrick's Island",
+    x: 710,
+    y: -0.5,
+    z: -115,
+    rotY: 0.18,
+    stones: [
+      { x: 0, y: 1.0, z: 0, sx: 148, sy: 11.2, sz: 72 },
+      { x: 85, y: 0.4, z: -14, sx: 68, sy: 5.8, sz: 44 },
     ],
-    seawall: { x: 2, y: 5.5, z: 10, w: 10, h: 11, l: 185 },
-    slipway: { x: 11, y: 1.8, z: 12, w: 11, h: 2.0, l: 195 },
-    boulders,
-  };
-})();
+  },
+];
 
-/** Low offshore granite skerry outcrops well clear of racing laylines, guarding the NW channel to Martello Island */
+/** Rockabill Lighthouse — The Cow & The Calf twin granite rocks (North-East Horizon) */
+export const ROCKABILL_SPEC: RockabillSpec = {
+  x: 960,
+  z: -690,
+  rotY: -0.45,
+  cowRock: { x: 0, y: 0.8, z: 0, sx: 62, sy: 9.2, sz: 42 },
+  calfRock: { x: -118, y: 0.5, z: 26, sx: 44, sy: 6.8, sz: 32 },
+};
+
+/** Low offshore granite skerry outcrops well clear of racing laylines */
 export const GRANITE_SKERRY_REEFS: SkerryReefSpec[] = [
   {
-    x: -146,
-    z: -158,
+    x: -165,
+    z: -145,
     rotY: 0.42,
     rocks: [
       { x: 0, y: 0.6, z: 0, sx: 8.5, sy: 2.6, sz: 5.8 },
@@ -132,11 +160,10 @@ export const GRANITE_SKERRY_REEFS: SkerryReefSpec[] = [
   },
 ];
 
-/** Distant misty granite headlands ringing the outer bay */
+/** Distant Mourne / Cooley mountain silhouettes across the far northern bay */
 export const DISTANT_HEADLANDS: HeadlandSpec[] = [
-  { x: 260, z: -560, rx: 195, h: 36, rz: 95 },
-  { x: 580, z: -60, rx: 150, h: 28, rz: 190 },
-  { x: -120, z: -640, rx: 165, h: 24, rz: 85 },
+  { x: -240, z: -1480, rx: 460, h: 52, rz: 140 },
+  { x: 320, z: -1560, rx: 520, h: 58, rz: 155 },
 ];
 
 /** Anchored Race Committee Vessel at the starboard end of the Start/Finish Line (bow at x=38, z=98) */
@@ -226,33 +253,65 @@ function buildStaticObstacles(): { ellipses: WorldEllipseObstacle[]; boxes: Worl
     });
   };
 
-  for (const st of MARTELLO_ISLAND_SPEC.stones) {
-    addGroupEllipse(MARTELLO_ISLAND_SPEC.x, MARTELLO_ISLAND_SPEC.z, MARTELLO_ISLAND_SPEC.rotY, st, 0.94, 'Martello Island');
-  }
-
-  for (const bluff of WEST_SHORE_SPEC.headlandBluffs) {
-    addGroupEllipse(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.z, WEST_SHORE_SPEC.rotY, bluff, 0.92, 'Granite Bluff');
-  }
-  for (const boulder of WEST_SHORE_SPEC.boulders) {
-    addGroupEllipse(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.z, WEST_SHORE_SPEC.rotY, boulder, 0.94, 'Shoreline Rocks');
-  }
-
-  const addWestBox = (b: { x: number; z: number; w: number; l: number }, label: string) => {
-    const c = Math.cos(WEST_SHORE_SPEC.rotY);
-    const s = Math.sin(WEST_SHORE_SPEC.rotY);
+  const addGroupBox = (
+    gx: number,
+    gz: number,
+    rotY: number,
+    b: { x: number; z: number; w: number; l: number },
+    label: string,
+  ) => {
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
     boxes.push({
-      cx: WEST_SHORE_SPEC.x + b.x * c + b.z * s,
-      cz: WEST_SHORE_SPEC.z - b.x * s + b.z * c,
-      cosR: Math.cos(-WEST_SHORE_SPEC.rotY),
-      sinR: Math.sin(-WEST_SHORE_SPEC.rotY),
+      cx: gx + b.x * c + b.z * s,
+      cz: gz - b.x * s + b.z * c,
+      cosR: Math.cos(-rotY),
+      sinR: Math.sin(-rotY),
       halfW: b.w * 0.5,
       halfL: b.l * 0.5,
       kind: 'rock',
       label,
     });
   };
-  addWestBox(WEST_SHORE_SPEC.seawall, 'Granite Seawall');
-  addWestBox(WEST_SHORE_SPEC.slipway, 'Coastal Slipway');
+
+  // 1. Red Island headland bluffs, harbour pier & South Strand
+  for (const bluff of SKERRIES_HARBOUR_SPEC.redIslandBluffs) {
+    addGroupEllipse(SKERRIES_HARBOUR_SPEC.x, SKERRIES_HARBOUR_SPEC.z, SKERRIES_HARBOUR_SPEC.rotY, bluff, 0.95, 'Red Island');
+  }
+  for (const pier of SKERRIES_HARBOUR_SPEC.pierSegments) {
+    addGroupBox(SKERRIES_HARBOUR_SPEC.x, SKERRIES_HARBOUR_SPEC.z, SKERRIES_HARBOUR_SPEC.rotY, pier, 'Skerries Pier');
+  }
+  addGroupEllipse(
+    SKERRIES_HARBOUR_SPEC.x,
+    SKERRIES_HARBOUR_SPEC.z,
+    SKERRIES_HARBOUR_SPEC.rotY,
+    {
+      x: SKERRIES_HARBOUR_SPEC.southStrand.x,
+      y: 0,
+      z: SKERRIES_HARBOUR_SPEC.southStrand.z,
+      sx: SKERRIES_HARBOUR_SPEC.southStrand.rx,
+      sy: SKERRIES_HARBOUR_SPEC.southStrand.h,
+      sz: SKERRIES_HARBOUR_SPEC.southStrand.rz,
+    },
+    0.94,
+    'South Strand',
+  );
+
+  // 2. Shenick Island
+  for (const st of SHENICK_ISLAND_SPEC.stones) {
+    addGroupEllipse(SHENICK_ISLAND_SPEC.x, SHENICK_ISLAND_SPEC.z, SHENICK_ISLAND_SPEC.rotY, st, 0.94, 'Shenick Island');
+  }
+
+  // 3. Colt Island & St Patrick's Island
+  for (const isl of EASTERN_ISLANDS_SPEC) {
+    for (const st of isl.stones) {
+      addGroupEllipse(isl.x, isl.z, isl.rotY, st, 0.94, isl.label);
+    }
+  }
+
+  // 4. Rockabill — The Cow & The Calf
+  addGroupEllipse(ROCKABILL_SPEC.x, ROCKABILL_SPEC.z, ROCKABILL_SPEC.rotY, ROCKABILL_SPEC.cowRock, 0.94, 'Rockabill');
+  addGroupEllipse(ROCKABILL_SPEC.x, ROCKABILL_SPEC.z, ROCKABILL_SPEC.rotY, ROCKABILL_SPEC.calfRock, 0.94, 'Rockabill');
 
   // Race Committee Vessel & Pin-End Line RIB hulls
   boxes.push({
