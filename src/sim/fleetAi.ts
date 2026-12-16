@@ -228,6 +228,12 @@ export function stepFleetCompetitor(
     }
   }
 
+  // In-irons recovery: a stalled bow inside the no-go zone bears away until the sail draws again.
+  if (s.racePhase === 'racing' && s.speedKnots < 0.7 && Math.abs(s.twaDeg) < 38) {
+    desiredHeadingRad = windDirRad - comp.tackBias * 1.15;
+    sheetOverride = 0.55;
+  }
+
   const headingErr = normalizeAngleRad(desiredHeadingRad - s.heading);
   const targetRudder = clamp(headingErr * 1.15 * profile.steeringGain, -0.52, 0.52);
   s.rudderAngle += (targetRudder - s.rudderAngle) * Math.min(1, dt * 4.5);
@@ -260,6 +266,52 @@ export function stepFleetCompetitor(
   if (s.raceFinished && !comp.finished) {
     comp.finished = true;
     comp.finishTimeSec = s.raceFinishTimeSec ?? s.sessionTimeSec;
+  }
+}
+
+const MIN_HULL_SEPARATION_M = 4.4;
+
+/**
+ * Soft hull separation for the fleet so AI boats (and the player) never occupy the same water.
+ * Positions are pushed apart symmetrically and closing velocity is damped on contact.
+ */
+export function applyFleetSeparation(competitors: FleetCompetitor[], playerState?: BoatState): void {
+  const bodies: BoatState[] = competitors.map((c) => c.state);
+  if (playerState) bodies.push(playerState);
+
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i];
+      const b = bodies[j];
+      let dx = b.x - a.x;
+      let dz = b.z - a.z;
+      let dist = Math.hypot(dx, dz);
+      if (dist >= MIN_HULL_SEPARATION_M) continue;
+      if (!Number.isFinite(dist) || dist < 1e-4) {
+        dx = Math.cos(i * 1.7 + j);
+        dz = Math.sin(i * 1.7 + j);
+        dist = 1;
+      } else {
+        dx /= dist;
+        dz /= dist;
+      }
+      const overlap = (MIN_HULL_SEPARATION_M - Math.min(dist, MIN_HULL_SEPARATION_M)) * 0.5;
+      a.x -= dx * overlap;
+      a.z -= dz * overlap;
+      b.x += dx * overlap;
+      b.z += dz * overlap;
+
+      const relVx = b.vx - a.vx;
+      const relVz = b.vz - a.vz;
+      const closing = relVx * dx + relVz * dz;
+      if (closing < 0) {
+        const impulse = closing * 0.35;
+        a.vx += dx * impulse;
+        a.vz += dz * impulse;
+        b.vx -= dx * impulse;
+        b.vz -= dz * impulse;
+      }
+    }
   }
 }
 

@@ -34,6 +34,7 @@ import { computeFleetStandings, createFleetCompetitors } from './sim/fleetAi';
 import { signedAngleDiffDeg } from './sim/tacticalCompass';
 import { DinghySceneController } from './scene/DinghySceneController';
 import { TitleScreen } from './components/TitleScreen';
+import { SplashScreen } from './components/SplashScreen';
 import { SailingHud } from './components/SailingHud';
 import { PauseModal } from './components/PauseModal';
 import { RaceFinishModal } from './components/RaceFinishModal';
@@ -135,7 +136,17 @@ function getInitialGybeSnag(): boolean {
   return false;
 }
 
+function getInitialSplashVisible(): boolean {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' || params.get('splash') === '0') return false;
+  }
+  return true;
+}
+
 export default function App() {
+  const [splashVisible, setSplashVisible] = useState(getInitialSplashVisible);
+  const splashVisibleRef = useRef(splashVisible);
   const [setup, setSetup] = useState<SailorSetup>(getInitialSetup);
   const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
   const [cameraMode, setCameraMode] = useState<CameraMode>(getInitialCamera);
@@ -173,6 +184,15 @@ export default function App() {
     phaseRef.current = phase;
     document.body.dataset.state = phase === 'finished' ? 'gameover' : phase;
   }, [phase]);
+
+  useEffect(() => {
+    splashVisibleRef.current = splashVisible;
+  }, [splashVisible]);
+
+  const handleDismissSplash = useCallback(() => {
+    splashVisibleRef.current = false;
+    setSplashVisible(false);
+  }, []);
 
   useEffect(() => {
     cameraModeRef.current = cameraMode;
@@ -219,7 +239,7 @@ export default function App() {
     gybeSnagActiveRef.current = false;
     setGybeSnagActive(false);
     setCountdownScale(1);
-    controllerRef.current?.setCountdownScale(1);
+    controllerRef.current?.resetSession();
     customWindRef.current = null;
     setCustomWindRefDeg(null);
     lastShiftSampleSecRef.current = -99;
@@ -539,6 +559,12 @@ export default function App() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (splashVisibleRef.current) {
+        e.preventDefault();
+        splashVisibleRef.current = false;
+        setSplashVisible(false);
+        return;
+      }
       if (phaseRef.current === 'title' || phaseRef.current === 'finished') {
         if ((e.code === 'Enter' || e.code === 'Space') && !(e.target instanceof HTMLInputElement)) {
           e.preventDefault();
@@ -666,6 +692,10 @@ export default function App() {
         data-testid="webgl-viewport"
         className="fixed inset-0 w-full h-full"
       />
+
+      {splashVisible && (
+        <SplashScreen onDismiss={handleDismissSplash} />
+      )}
 
       {phase === 'title' && (
         <TitleScreen
