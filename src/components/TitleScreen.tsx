@@ -10,7 +10,7 @@
 
 import React from 'react';
 import {
-  AiDifficulty,
+  FleetDifficulty,
   CourseMode,
   DINGHY_RIG_SPECS,
   DinghyRigClass,
@@ -33,7 +33,7 @@ const COURSE_OPTIONS: Array<{ id: CourseMode; label: string; sub: string }> = [
   { id: 'fleet', label: 'Fleet Race', sub: 'vs 5 boats' },
 ];
 
-const DIFFICULTY_OPTIONS: Array<{ id: AiDifficulty; label: string }> = [
+const DIFFICULTY_OPTIONS: Array<{ id: FleetDifficulty; label: string }> = [
   { id: 'beginner', label: 'Beginner' },
   { id: 'intermediate', label: 'Intermediate' },
   { id: 'expert', label: 'Expert' },
@@ -100,7 +100,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
                 ? 'Endless Marks'
                 : setup.courseMode === 'olympic'
                   ? 'Solo 5-Leg Olympic'
-                  : `6-Boat Fleet · ${setup.aiDifficulty}`}
+                  : `6-Boat Fleet · ${setup.fleetDifficulty}`}
             </span>
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -132,12 +132,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
           {setup.courseMode === 'fleet' && (
             <div className="grid grid-cols-3 gap-1.5 pt-0.5" role="group" aria-label="Competitor Skill Level">
               {DIFFICULTY_OPTIONS.map((diff) => {
-                const selected = setup.aiDifficulty === diff.id;
+                const selected = setup.fleetDifficulty === diff.id;
                 return (
                   <button
                     key={diff.id}
                     type="button"
-                    onClick={() => onSetupChange({ ...setup, aiDifficulty: diff.id })}
+                    onClick={() => onSetupChange({ ...setup, fleetDifficulty: diff.id })}
                     aria-pressed={selected}
                     className={`py-1 px-2 rounded-md text-xs font-semibold transition-colors border cursor-pointer whitespace-nowrap ${
                       selected
