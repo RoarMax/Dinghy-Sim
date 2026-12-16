@@ -43,7 +43,7 @@ export interface Rule26SignalEvent {
   finishFlagUp: boolean;
 }
 
-export type AiDifficulty = 'beginner' | 'intermediate' | 'expert';
+export type FleetDifficulty = 'beginner' | 'intermediate' | 'expert';
 
 export interface AutoTrimConfig {
   vang: boolean;
@@ -134,7 +134,7 @@ export interface SailorSetup {
   baseWindDirDeg: number; // 0 = North wind (blowing toward South)
   waveHeightM: number; // 0.05 (flat lake) .. 1.80 (steep chop)
   courseMode: CourseMode;
-  aiDifficulty: AiDifficulty;
+  fleetDifficulty: FleetDifficulty;
 }
 
 export interface RigControls {
