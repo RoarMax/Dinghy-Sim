@@ -78,7 +78,8 @@ export function createSailTexture(
   ctx.fill();
 
   const accentColor =
-    accentOverride ?? (rigClass === 'RIG470' ? '#0284c7' : rigClass === 'RIG576' ? '#d97706' : '#dc2626');
+    accentOverride ??
+      (rigClass === 'RIG470' ? '#0284c7' : rigClass === 'RIG576' ? '#d97706' : rigClass === 'RIG810' ? '#9333ea' : '#dc2626');
 
   // Original Single-Handed Racing Dinghy Sim Nautical Pennant & Compass Ring Emblem (100% trademark-safe)
   const cx = 315;
@@ -118,7 +119,7 @@ export function createSailTexture(
   ctx.restore();
 
   // Exact Sail Area Label + Sail Number (crisp left-to-right!)
-  const rigAreaText = rigClass === 'RIG470' ? '4.70 m²' : rigClass === 'RIG576' ? '5.76 m²' : '7.06 m²';
+  const rigAreaText = rigClass === 'RIG470' ? '4.70 m²' : rigClass === 'RIG576' ? '5.76 m²' : rigClass === 'RIG810' ? '8.10 m²' : '7.06 m²';
 
   ctx.fillStyle = accentColor;
   ctx.font = '700 84px "Barlow Condensed", sans-serif';
