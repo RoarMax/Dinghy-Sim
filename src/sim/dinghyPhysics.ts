@@ -78,32 +78,7 @@ export function getCourseLegs(mode: CourseMode): CourseLeg[] {
 }
 
 export function clamp(v: number, min: number, max: number): number {
-  if (!Number.isFinite(v)) return min;
   return v < min ? min : v > max ? max : v;
-}
-
-/**
- * Replaces any non-finite numeric value anywhere in the boat state (including nested
- * controls, trim and body objects) with a safe finite number. Returns true when the
- * state was already finite.
- */
-export function sanitizeBoatState(state: BoatState): boolean {
-  let finite = true;
-  const visit = (obj: Record<string, unknown>): void => {
-    for (const key of Object.keys(obj)) {
-      const value = obj[key];
-      if (typeof value === 'number') {
-        if (!Number.isFinite(value)) {
-          obj[key] = 0;
-          finite = false;
-        }
-      } else if (value !== null && typeof value === 'object') {
-        visit(value as Record<string, unknown>);
-      }
-    }
-  };
-  visit(state as unknown as Record<string, unknown>);
-  return finite;
 }
 
 export function normalizeAngleRad(a: number): number {
@@ -579,7 +554,6 @@ export function stepDinghyPhysics(
     worldTimeSec?: number;
   },
 ): StepPhysicsResult {
-  sanitizeBoatState(state);
   const dt = clamp(rawDt, 0.001, 0.05);
   const enableDynamicWind = options?.enableDynamicWind ?? true;
   const autoDemoPilot = options?.autoDemoPilot ?? false;
@@ -793,7 +767,6 @@ export function stepDinghyPhysics(
     state.speedKnots = Math.hypot(state.vx, state.vz) * KNOTS_PER_MS;
     state.vmgKnots = 0;
     const crossedFinish = updateCourseProgress(state, setup.courseMode, prevZ);
-    sanitizeBoatState(state);
     return { ...capsizeCol, hitGybeSnag: false, rule26Signal, crossedFinish };
   }
   state.capsizeDurationSec = 0;
@@ -1060,8 +1033,6 @@ export function stepDinghyPhysics(
   state.vmgKnots = vmgMs * KNOTS_PER_MS;
 
   const crossedFinish = updateCourseProgress(state, setup.courseMode, prevZ);
-  // Any division by zero or extreme tuning can never leak a non-finite value into the scene.
-  sanitizeBoatState(state);
   return { ...collisionResult, hitGybeSnag, rule26Signal, crossedFinish };
 }
 
