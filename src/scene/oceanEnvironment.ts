@@ -18,12 +18,10 @@ import { sampleWaveHeight, sampleWaveSlope } from '../sim/waveField';
 import {
   COMMITTEE_BOAT_SPEC,
   DISTANT_HEADLANDS,
-  EASTERN_ISLANDS_SPEC,
   GRANITE_SKERRY_REEFS,
+  MARTELLO_ISLAND_SPEC,
   PIN_END_RIB_SPEC,
-  ROCKABILL_SPEC,
-  SHENICK_ISLAND_SPEC,
-  SKERRIES_HARBOUR_SPEC,
+  WEST_SHORE_SPEC,
   sampleSafetyRibKinematics,
 } from '../sim/worldObstacles';
 import { createWaterBumpTexture } from './textures';
@@ -45,7 +43,6 @@ interface WakeParticle {
   age: number;
   life: number;
   scale: number;
-  yaw: number;
 }
 
 interface WindStreak {
@@ -249,7 +246,7 @@ export class OceanEnvironment {
     // Cool coastal mist background & atmospheric fog
     const horizonMistColor = new THREE.Color(0xb8c7cf);
     scene.background = horizonMistColor;
-    scene.fog = new THREE.FogExp2(0xb8c7cf, 0.00095);
+    scene.fog = new THREE.FogExp2(0xb8c7cf, 0.00142);
 
     // 3. Diffused Overcast Coastal 3-Point Lighting Rig (crisp soft shadows, zero harsh tropical tint)
     const hemiLight = new THREE.HemisphereLight(0xc2d0d9, 0x22363c, 1.18);
@@ -545,7 +542,7 @@ export class OceanEnvironment {
     this.disposables.push(wakeGeo, wakeMat);
 
     for (let i = 0; i < WAKE_POOL_SIZE; i++) {
-      this.wakePool.push({ x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, age: 10, life: 1, scale: 0.001, yaw: 0 });
+      this.wakePool.push({ x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, age: 10, life: 1, scale: 0.001 });
       this._dummy.position.set(0, -50, 0);
       this._dummy.scale.setScalar(0.001);
       this._dummy.updateMatrix();
@@ -577,131 +574,27 @@ export class OceanEnvironment {
     }
   }
 
-  private createCoastalTerrain(params: {
-    rx: number;
-    rz: number;
-    maxHeight: number;
-    segsX?: number;
-    segsZ?: number;
-    seed?: number;
-    steepness?: number;
-    grassHex?: number;
-    cliffHex?: number;
-    shingleHex?: number;
-  }): THREE.Mesh {
-    const {
-      rx,
-      rz,
-      maxHeight,
-      segsX = 52,
-      segsZ = 52,
-      seed = 1.0,
-      steepness = 2.4,
-      grassHex = 0x415436,
-      cliffHex = 0x625646,
-      shingleHex = 0x7d7668,
-    } = params;
-
-    const width = rx * 2.15;
-    const depth = rz * 2.15;
-    const geo = new THREE.PlaneGeometry(width, depth, segsX, segsZ);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-
-    const wetRock = new THREE.Color(0x23282a);
-    const shingle = new THREE.Color(shingleHex);
-    const cliff = new THREE.Color(cliffHex);
-    const grass = new THREE.Color(grassHex);
-    const tmp = new THREE.Color();
-
-    const hash = (x: number, z: number) => {
-      const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-      return n - Math.floor(n);
-    };
-
-    const noise = (x: number, z: number) => {
-      const ix = Math.floor(x);
-      const iz = Math.floor(z);
-      const fx = x - ix;
-      const fz = z - iz;
-      const ux = fx * fx * (3 - 2 * fx);
-      const uz = fz * fz * (3 - 2 * fz);
-      return (
-        hash(ix, iz) * (1 - ux) * (1 - uz) +
-        hash(ix + 1, iz) * ux * (1 - uz) +
-        hash(ix, iz + 1) * (1 - ux) * uz +
-        hash(ix + 1, iz + 1) * ux * uz
-      );
-    };
-
-    const fbm = (x: number, z: number) =>
-      0.55 * noise(x, z) + 0.3 * noise(x * 2.07 + 3.1, z * 2.07 - 1.7) + 0.15 * noise(x * 4.13, z * 4.13);
-
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const nx = x / rx;
-      const nz = z / rz;
-      const r = Math.hypot(nx, nz);
-
-      const warp = (fbm(nx * 2.3 + seed, nz * 2.3 - seed) - 0.5) * 0.28;
-      const d = r + warp;
-
-      const falloff = Math.max(0, 1 - Math.pow(Math.max(0, d), steepness));
-      const detail = fbm(nx * 4.0 + seed * 2.1, nz * 4.0 + seed * 1.3);
-      let y = falloff * maxHeight * (0.52 + 0.65 * detail) - 0.4;
-      if (d > 1.04) y = -1.4;
-
-      pos.setY(i, y);
-
-      if (y < 0.32) {
-        tmp.copy(wetRock);
-      } else if (y < 1.15) {
-        tmp.copy(wetRock).lerp(shingle, (y - 0.32) / 0.83);
-      } else if (y < 2.7) {
-        tmp.copy(cliff).lerp(grass, (y - 1.15) / 1.55);
-      } else {
-        tmp.copy(grass).offsetHSL(0, 0, (detail - 0.5) * 0.04);
-      }
-
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
-    }
-
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
-
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.01,
-      envMapIntensity: 0.16,
-    });
-
-    this.disposables.push(geo, mat);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
-    return mesh;
-  }
-
+  /**
+   * Builds authentic local Irish Sea coastal landmarks inspired by the reference shore:
+   * - Offshore low rocky granite island crowned by a round stone Martello Tower (like Dalkey Island)
+   * - Rugged dark granite coastal seawall, battlemented stone bluff & concrete slipway on the western shore
+   * - Dark coastal boulders along the waterline & misty distant headlands
+   */
   private buildLocalCoastalLandmarks(scene: THREE.Scene): void {
+    // Procedural weathered granite stonework CanvasTexture for natural coastal walls & Martello tower
     const stoneCanvas = document.createElement('canvas');
     stoneCanvas.width = 256;
     stoneCanvas.height = 256;
     const sctx = stoneCanvas.getContext('2d')!;
-    sctx.fillStyle = '#5a5d5e';
+    sctx.fillStyle = '#474c4f';
     sctx.fillRect(0, 0, 256, 256);
     for (let row = 0; row < 16; row++) {
       const y = row * 16;
       const offset = (row % 2) * 14;
       for (let col = -1; col < 10; col++) {
         const x = col * 28 + offset;
-        const shade = 74 + ((row * 17 + col * 31) & 27);
-        sctx.fillStyle = `rgb(${shade}, ${shade + 1}, ${shade - 2})`;
+        const shade = 58 + ((row * 17 + col * 31) & 31);
+        sctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 3})`;
         sctx.fillRect(x + 1, y + 1, 26, 14);
       }
     }
@@ -711,263 +604,60 @@ export class OceanEnvironment {
     stoneTex.wrapT = THREE.RepeatWrapping;
     stoneTex.repeat.set(4, 2);
 
-    const stoneWallMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x85898a, roughness: 0.92, envMapIntensity: 0.2 });
-    const martelloMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x949184, roughness: 0.9, envMapIntensity: 0.22 });
-    const darkSlitMat = new THREE.MeshStandardMaterial({ color: 0x181b1e, roughness: 0.9 });
-    const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x383e45, roughness: 0.85 });
-    const lighthouseWhiteMat = new THREE.MeshStandardMaterial({ color: 0xeff3f5, roughness: 0.55 });
-    const lighthouseBlackMat = new THREE.MeshStandardMaterial({ color: 0x191d21, roughness: 0.65 });
-    const lighthouseRedMat = new THREE.MeshStandardMaterial({ color: 0xb92b27, roughness: 0.45 });
-    const lanternGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeff7,
-      emissive: 0xfff0b8,
-      emissiveIntensity: 0.65,
-      roughness: 0.2,
-    });
-    const darkGraniteMat = new THREE.MeshStandardMaterial({ color: 0x2d3336, roughness: 0.96, envMapIntensity: 0.15 });
-
+    const darkGraniteMat = new THREE.MeshStandardMaterial({ color: 0x343a3d, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.2 });
+    const stoneWallMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x7b8184, roughness: 0.92, metalness: 0.03, envMapIntensity: 0.2 });
+    const martelloStoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x868c8f, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.25 });
+    const slipwayConcreteMat = new THREE.MeshStandardMaterial({ color: 0x6f7674, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.2 });
+    const coastalTurfMat = new THREE.MeshStandardMaterial({ color: 0x3b4836, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.15 });
+    const darkSlitMat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.9 });
     this.disposables.push(
       stoneTex,
-      stoneWallMat,
-      martelloMat,
-      darkSlitMat,
-      roofSlateMat,
-      lighthouseWhiteMat,
-      lighthouseBlackMat,
-      lighthouseRedMat,
-      lanternGlowMat,
       darkGraniteMat,
+      stoneWallMat,
+      martelloStoneMat,
+      slipwayConcreteMat,
+      coastalTurfMat,
+      darkSlitMat,
     );
 
-    // 1. RED ISLAND, MARTELLO TOWER, SKERRIES HARBOUR PIER & SOUTH STRAND
-    const harbourGroup = new THREE.Group();
-    harbourGroup.position.set(SKERRIES_HARBOUR_SPEC.x, 0, SKERRIES_HARBOUR_SPEC.z);
-    harbourGroup.rotation.y = SKERRIES_HARBOUR_SPEC.rotY;
+    const islandRockGeo = new THREE.DodecahedronGeometry(1, 1);
 
-    for (let i = 0; i < SKERRIES_HARBOUR_SPEC.redIslandBluffs.length; i++) {
-      const b = SKERRIES_HARBOUR_SPEC.redIslandBluffs[i];
-      const terrain = this.createCoastalTerrain({
-        rx: b.sx,
-        rz: b.sz,
-        maxHeight: b.sy,
-        seed: 2.7 + i * 3.1,
-        steepness: 2.6,
-        grassHex: 0x435737,
-        cliffHex: 0x695a47,
-        shingleHex: 0x877e6d,
-      });
-      terrain.position.set(b.x, 0, b.z);
-      harbourGroup.add(terrain);
+    // A. Iconic Low Offshore Rocky Island with Round Granite Martello Tower (framed cleanly in the NW horizon!)
+    const martelloIsland = new THREE.Group();
+    martelloIsland.position.set(MARTELLO_ISLAND_SPEC.x, MARTELLO_ISLAND_SPEC.y, MARTELLO_ISLAND_SPEC.z);
+    martelloIsland.rotation.y = MARTELLO_ISLAND_SPEC.rotY;
+
+    for (const st of MARTELLO_ISLAND_SPEC.stones) {
+      const rock = new THREE.Mesh(islandRockGeo, darkGraniteMat);
+      rock.position.set(st.x, st.y, st.z);
+      rock.scale.set(st.sx, st.sy, st.sz);
+      martelloIsland.add(rock);
     }
 
-    // Squat cylindrical Martello Tower on Red Island
-    const mt = SKERRIES_HARBOUR_SPEC.martelloPos;
+    const turfCapGeo = new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const islandTurf = new THREE.Mesh(turfCapGeo, coastalTurfMat);
+    islandTurf.position.set(0, 5.5, 0);
+    islandTurf.scale.set(56, 5.4, 24);
+    martelloIsland.add(islandTurf);
+
+    // Classic battered cylindrical stone Martello Tower perched on the low rocky island (like Dalkey Island)
     const mtGroup = new THREE.Group();
-    mtGroup.position.set(mt.x, mt.y, mt.z);
-    const mtBodyGeo = new THREE.CylinderGeometry(5.2, 6.2, 10.6, 24);
-    const mtBody = new THREE.Mesh(mtBodyGeo, martelloMat);
-    mtBody.position.y = 5.3;
-    const mtParapetGeo = new THREE.CylinderGeometry(5.55, 5.3, 1.4, 24);
+    mtGroup.position.set(4, 9.6, -2);
+    const mtBodyGeo = new THREE.CylinderGeometry(5.2, 6.8, 12.2, 16);
+    const mtBody = new THREE.Mesh(mtBodyGeo, martelloStoneMat);
+    mtBody.position.y = 6.1;
+    const mtParapetGeo = new THREE.CylinderGeometry(5.6, 5.3, 1.9, 16);
     const mtParapet = new THREE.Mesh(mtParapetGeo, stoneWallMat);
-    mtParapet.position.y = 11.2;
-    const mtDoorGeo = new THREE.BoxGeometry(1.3, 2.4, 1.0);
+    mtParapet.position.y = 12.9;
+    const mtDoorGeo = new THREE.BoxGeometry(1.5, 2.8, 1.4);
     const mtDoor = new THREE.Mesh(mtDoorGeo, darkSlitMat);
-    mtDoor.position.set(5.4, 5.0, 0);
+    mtDoor.position.set(0, 6.6, 5.8);
     mtGroup.add(mtBody, mtParapet, mtDoor);
-    harbourGroup.add(mtGroup);
+    martelloIsland.add(mtGroup);
 
-    // Solid Stone Harbour Pier segments matching SKERRIES_HARBOUR_SPEC.pierSegments
-    for (const seg of SKERRIES_HARBOUR_SPEC.pierSegments) {
-      const pierGeo = new THREE.BoxGeometry(seg.w, 4.4, seg.l);
-      const pierMesh = new THREE.Mesh(pierGeo, stoneWallMat);
-      pierMesh.position.set(seg.x, 1.9, seg.z);
-      pierMesh.rotation.y = seg.rotY;
-      harbourGroup.add(pierMesh);
-      this.disposables.push(pierGeo);
-    }
+    scene.add(martelloIsland);
 
-    // Pier-head navigation beacon at end of outer pier
-    const lastSeg = SKERRIES_HARBOUR_SPEC.pierSegments[SKERRIES_HARBOUR_SPEC.pierSegments.length - 1];
-    const pierBeaconGeo = new THREE.CylinderGeometry(0.55, 0.75, 5.2, 12);
-    const pierBeacon = new THREE.Mesh(pierBeaconGeo, lighthouseWhiteMat);
-    pierBeacon.position.set(lastSeg.x + 22, 6.0, lastSeg.z + 4);
-    harbourGroup.add(pierBeacon);
-
-    // Harbour Road pastel & whitewashed cottages
-    const houseColors = [0xf2efe9, 0xe6d4b3, 0xd8c3a5, 0xc7d4d2, 0xdfb495, 0xf5f5f0];
-    const houseGeo = new THREE.BoxGeometry(11, 6.8, 8.5);
-    const roofGeo = new THREE.BoxGeometry(11.4, 1.6, 8.9);
-    for (let i = 0; i < 16; i++) {
-      const hMat = new THREE.MeshStandardMaterial({
-        color: houseColors[i % houseColors.length],
-        roughness: 0.86,
-      });
-      this.disposables.push(hMat);
-
-      const hx = 12 + i * 11.2;
-      const hz = 24 + Math.pow(i * 0.27, 2) * 4.2;
-      const house = new THREE.Mesh(houseGeo, hMat);
-      house.position.set(hx, 4.4, hz);
-      house.rotation.y = -0.35 + i * 0.03;
-
-      const roof = new THREE.Mesh(roofGeo, roofSlateMat);
-      roof.position.set(hx, 8.4, hz);
-      roof.rotation.y = house.rotation.y;
-      harbourGroup.add(house, roof);
-    }
-
-    // Moored cruisers & dayboats sheltered inside the pier
-    const hullGeo = new THREE.BoxGeometry(2.4, 1.1, 7.5);
-    const cabinGeo = new THREE.BoxGeometry(1.7, 0.85, 3.4);
-    const mastGeo = new THREE.CylinderGeometry(0.06, 0.08, 9.5, 6);
-    const mooredHullMat = new THREE.MeshStandardMaterial({ color: 0xe8edf0, roughness: 0.45 });
-    const mooredNavyMat = new THREE.MeshStandardMaterial({ color: 0x1e3246, roughness: 0.45 });
-    this.disposables.push(hullGeo, cabinGeo, mastGeo, mooredHullMat, mooredNavyMat);
-
-    for (let i = 0; i < 14; i++) {
-      const boat = new THREE.Group();
-      const hull = new THREE.Mesh(hullGeo, i % 3 === 0 ? mooredNavyMat : mooredHullMat);
-      hull.position.y = 0.35;
-      const cabin = new THREE.Mesh(cabinGeo, mooredHullMat);
-      cabin.position.set(0, 1.1, 0.3);
-      boat.add(hull, cabin);
-      if (i % 2 === 0) {
-        const mast = new THREE.Mesh(mastGeo, lighthouseWhiteMat);
-        mast.position.set(0, 5.2, -0.4);
-        boat.add(mast);
-      }
-      boat.position.set(88 + (i % 5) * 22, 0, -24 + Math.floor(i / 5) * 20);
-      boat.rotation.y = 0.35 + (i % 4) * 0.08;
-      harbourGroup.add(boat);
-    }
-
-    // South Strand sandy curve
-    const ss = SKERRIES_HARBOUR_SPEC.southStrand;
-    const southStrandMesh = this.createCoastalTerrain({
-      rx: ss.rx,
-      rz: ss.rz,
-      maxHeight: ss.h,
-      segsX: 44,
-      segsZ: 28,
-      seed: 5.4,
-      steepness: 1.9,
-      grassHex: 0x46583a,
-      cliffHex: 0x9c8e74,
-      shingleHex: 0xb0a184,
-    });
-    southStrandMesh.position.set(ss.x, 0, ss.z);
-    southStrandMesh.rotation.y = ss.rotY;
-    harbourGroup.add(southStrandMesh);
-
-    scene.add(harbourGroup);
-
-    // 2. SHENICK ISLAND (South-East)
-    const shenickGroup = new THREE.Group();
-    shenickGroup.position.set(SHENICK_ISLAND_SPEC.x, 0, SHENICK_ISLAND_SPEC.z);
-    shenickGroup.rotation.y = SHENICK_ISLAND_SPEC.rotY;
-    for (let i = 0; i < SHENICK_ISLAND_SPEC.stones.length; i++) {
-      const st = SHENICK_ISLAND_SPEC.stones[i];
-      const mesh = this.createCoastalTerrain({
-        rx: st.sx,
-        rz: st.sz,
-        maxHeight: st.sy,
-        seed: 8.3 + i * 2.1,
-        steepness: 2.3,
-        grassHex: 0x455838,
-        cliffHex: 0x625849,
-        shingleHex: 0x7d7668,
-      });
-      mesh.position.set(st.x, 0, st.z);
-      shenickGroup.add(mesh);
-    }
-    scene.add(shenickGroup);
-
-    // 3. COLT ISLAND & ST PATRICK'S ISLAND (East)
-    for (let idx = 0; idx < EASTERN_ISLANDS_SPEC.length; idx++) {
-      const isl = EASTERN_ISLANDS_SPEC[idx];
-      const grp = new THREE.Group();
-      grp.position.set(isl.x, 0, isl.z);
-      grp.rotation.y = isl.rotY;
-      for (let i = 0; i < isl.stones.length; i++) {
-        const st = isl.stones[i];
-        const mesh = this.createCoastalTerrain({
-          rx: st.sx,
-          rz: st.sz,
-          maxHeight: st.sy,
-          seed: 11.2 + idx * 4.3 + i,
-          steepness: 2.4,
-          grassHex: 0x3f4f35,
-          cliffHex: 0x4a4842,
-        });
-        mesh.position.set(st.x, 0, st.z);
-        grp.add(mesh);
-      }
-      scene.add(grp);
-    }
-
-    // 4. ROCKABILL LIGHTHOUSE (The Cow & The Calf, North-East Horizon)
-    const rockabillGroup = new THREE.Group();
-    rockabillGroup.position.set(ROCKABILL_SPEC.x, 0, ROCKABILL_SPEC.z);
-    rockabillGroup.rotation.y = ROCKABILL_SPEC.rotY;
-
-    const cowMesh = this.createCoastalTerrain({
-      rx: ROCKABILL_SPEC.cowRock.sx,
-      rz: ROCKABILL_SPEC.cowRock.sz,
-      maxHeight: ROCKABILL_SPEC.cowRock.sy,
-      segsX: 36,
-      segsZ: 28,
-      seed: 19.1,
-      steepness: 2.2,
-      grassHex: 0x4c5442,
-      cliffHex: 0x524f49,
-      shingleHex: 0x343635,
-    });
-    rockabillGroup.add(cowMesh);
-
-    const calfMesh = this.createCoastalTerrain({
-      rx: ROCKABILL_SPEC.calfRock.sx,
-      rz: ROCKABILL_SPEC.calfRock.sz,
-      maxHeight: ROCKABILL_SPEC.calfRock.sy,
-      segsX: 28,
-      segsZ: 24,
-      seed: 22.6,
-      steepness: 2.1,
-      grassHex: 0x3b3e3a,
-      cliffHex: 0x454440,
-      shingleHex: 0x2b2d2c,
-    });
-    calfMesh.position.set(ROCKABILL_SPEC.calfRock.x, 0, ROCKABILL_SPEC.calfRock.z);
-    rockabillGroup.add(calfMesh);
-
-    const rbTower = new THREE.Group();
-    rbTower.position.set(4, 6.2, -2);
-    const rbLower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.3, 16, 20), lighthouseWhiteMat);
-    rbLower.position.y = 8.0;
-    const rbBlackBand = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 3.2, 11, 20), lighthouseBlackMat);
-    rbBlackBand.position.y = 21.5;
-    const rbUpper = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.75, 8.5, 20), lighthouseWhiteMat);
-    rbUpper.position.y = 31.25;
-    const rbGallery = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 2.9, 1.2, 20), lighthouseWhiteMat);
-    rbGallery.position.y = 36.1;
-    const rbLantern = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 3.2, 18), lanternGlowMat);
-    rbLantern.position.y = 38.3;
-    const rbDome = new THREE.Mesh(
-      new THREE.SphereGeometry(2.1, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      lighthouseRedMat,
-    );
-    rbDome.position.y = 39.9;
-
-    const keeperHouse = new THREE.Mesh(new THREE.BoxGeometry(18, 5.5, 8.5), martelloMat);
-    keeperHouse.position.set(-11, 2.75, 2);
-    const keeperRoof = new THREE.Mesh(new THREE.BoxGeometry(18.5, 1.4, 9.0), roofSlateMat);
-    keeperRoof.position.set(-11, 6.1, 2);
-
-    rbTower.add(rbLower, rbBlackBand, rbUpper, rbGallery, rbLantern, rbDome, keeperHouse, keeperRoof);
-    rockabillGroup.add(rbTower);
-    scene.add(rockabillGroup);
-
-    // 5. GRANITE SKERRY REEFS & DISTANT MOURNE SILHOUETTES
-    const skerryRockGeo = new THREE.DodecahedronGeometry(1, 1);
+    // A2. Offshore Granite Skerry Reefs (low tide rocks off the island channel with foam ring)
     const skerryFoamGeo = new THREE.RingGeometry(7.2, 9.6, 20);
     skerryFoamGeo.rotateX(-Math.PI / 2);
     const skerryFoamMat = new THREE.MeshBasicMaterial({
@@ -976,14 +666,17 @@ export class OceanEnvironment {
       opacity: 0.36,
       depthWrite: false,
     });
+    this.disposables.push(skerryFoamGeo, skerryFoamMat);
     for (const reef of GRANITE_SKERRY_REEFS) {
       const reefGrp = new THREE.Group();
       reefGrp.position.set(reef.x, 0, reef.z);
       reefGrp.rotation.y = reef.rotY;
       for (const rk of reef.rocks) {
-        const mesh = new THREE.Mesh(skerryRockGeo, darkGraniteMat);
+        const mesh = new THREE.Mesh(islandRockGeo, darkGraniteMat);
         mesh.position.set(rk.x, rk.y, rk.z);
         mesh.scale.set(rk.sx, rk.sy, rk.sz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         reefGrp.add(mesh);
       }
       const foam = new THREE.Mesh(skerryFoamGeo, skerryFoamMat);
@@ -993,34 +686,72 @@ export class OceanEnvironment {
       scene.add(reefGrp);
     }
 
-    for (let i = 0; i < DISTANT_HEADLANDS.length; i++) {
-      const hl = DISTANT_HEADLANDS[i];
-      const ridge = this.createCoastalTerrain({
-        rx: hl.rx,
-        rz: hl.rz,
-        maxHeight: hl.h,
-        segsX: 48,
-        segsZ: 16,
-        seed: 31.4 + i * 7.2,
-        steepness: 1.5,
-        grassHex: 0x5c6d78,
-        cliffHex: 0x5c6d78,
-        shingleHex: 0x5c6d78,
-      });
-      ridge.position.set(hl.x, -2, hl.z);
-      scene.add(ridge);
+    // B. Natural Sloping Granite Coastal Headland, Stone Seawall Promenade & Shoreline Boulders (Far Western Coast)
+    const westShore = new THREE.Group();
+    westShore.position.set(WEST_SHORE_SPEC.x, WEST_SHORE_SPEC.y, WEST_SHORE_SPEC.z);
+    westShore.rotation.y = WEST_SHORE_SPEC.rotY;
+
+    for (const bluff of WEST_SHORE_SPEC.headlandBluffs) {
+      const bluffMesh = new THREE.Mesh(islandRockGeo, darkGraniteMat);
+      bluffMesh.position.set(bluff.x, bluff.y, bluff.z);
+      bluffMesh.scale.set(bluff.sx, bluff.sy, bluff.sz);
+      westShore.add(bluffMesh);
+
+      const turf = new THREE.Mesh(turfCapGeo, coastalTurfMat);
+      turf.position.set(bluff.x - 6, bluff.y + bluff.sy * 0.45, bluff.z);
+      turf.scale.set(bluff.sx * 0.82, bluff.sy * 0.48, bluff.sz * 0.82);
+      westShore.add(turf);
+    }
+
+    // Tapered weathered stone coastal seawall hugging the base of the cliff
+    const seawallGeo = new THREE.BoxGeometry(WEST_SHORE_SPEC.seawall.w, WEST_SHORE_SPEC.seawall.h, WEST_SHORE_SPEC.seawall.l);
+    const seawall = new THREE.Mesh(seawallGeo, stoneWallMat);
+    seawall.position.set(WEST_SHORE_SPEC.seawall.x, WEST_SHORE_SPEC.seawall.y, WEST_SHORE_SPEC.seawall.z);
+    westShore.add(seawall);
+
+    // Low concrete coastal slipway / walkway ledge along the rocks
+    const slipwayGeo = new THREE.BoxGeometry(WEST_SHORE_SPEC.slipway.w, WEST_SHORE_SPEC.slipway.h, WEST_SHORE_SPEC.slipway.l);
+    const slipway = new THREE.Mesh(slipwayGeo, slipwayConcreteMat);
+    slipway.position.set(WEST_SHORE_SPEC.slipway.x, WEST_SHORE_SPEC.slipway.y, WEST_SHORE_SPEC.slipway.z);
+    westShore.add(slipway);
+
+    // Dark wet granite shoreline rocks along the water's edge
+    for (const b of WEST_SHORE_SPEC.boulders) {
+      const boulder = new THREE.Mesh(islandRockGeo, darkGraniteMat);
+      boulder.position.set(b.x, b.y, b.z);
+      boulder.scale.set(b.sx, b.sy, b.sz);
+      westShore.add(boulder);
+    }
+
+    scene.add(westShore);
+
+    // C. Distant Misty Granite Headlands (Howth / Bray Head silhouettes) across the far bay
+    const headlandGeo = new THREE.ConeGeometry(1, 1, 10);
+    const headlandCapGeo = new THREE.ConeGeometry(0.76, 0.52, 10);
+
+    for (const hl of DISTANT_HEADLANDS) {
+      const grp = new THREE.Group();
+      const base = new THREE.Mesh(headlandGeo, darkGraniteMat);
+      base.scale.set(hl.rx, hl.h, hl.rz);
+      base.position.y = hl.h * 0.36;
+      const turf = new THREE.Mesh(headlandCapGeo, coastalTurfMat);
+      turf.scale.set(hl.rx * 0.84, hl.h * 0.72, hl.rz * 0.84);
+      turf.position.y = hl.h * 0.50;
+      grp.add(base, turf);
+      grp.position.set(hl.x, -2.5, hl.z);
+      scene.add(grp);
     }
 
     this.disposables.push(
+      islandRockGeo,
+      turfCapGeo,
       mtBodyGeo,
       mtParapetGeo,
       mtDoorGeo,
-      pierBeaconGeo,
-      houseGeo,
-      roofGeo,
-      skerryRockGeo,
-      skerryFoamGeo,
-      skerryFoamMat,
+      seawallGeo,
+      slipwayGeo,
+      headlandGeo,
+      headlandCapGeo,
     );
   }
 
@@ -1149,7 +880,6 @@ export class OceanEnvironment {
     vz: number,
     life: number,
     scale: number,
-    yaw: number,
   ): void {
     const p = this.wakePool[this.wakeCursor];
     this.wakeCursor = (this.wakeCursor + 1) % WAKE_POOL_SIZE;
@@ -1162,7 +892,6 @@ export class OceanEnvironment {
     p.age = 0;
     p.life = life;
     p.scale = scale;
-    p.yaw = yaw;
   }
 
   public update(state: BoatState, setup: SailorSetup, elapsedSec: number, dt: number): void {
@@ -1304,7 +1033,6 @@ export class OceanEnvironment {
         ribRgtZ * side * 0.85,
         1.9,
         1.45,
-        ribHeading,
       );
     }
 
@@ -1354,7 +1082,6 @@ export class OceanEnvironment {
           rightZ * side * (1.2 + Math.random() * 1.4) + state.vz * 0.35,
           0.65 + Math.random() * 0.35,
           0.75 + Math.random() * 0.45,
-          state.heading,
         );
       } else {
         const px = state.x - fwdX * 2.05 + rightX * side * (0.28 + Math.random() * 0.22);
@@ -1368,7 +1095,6 @@ export class OceanEnvironment {
           rightZ * side * (0.55 + speedMs * 0.12),
           1.6 + Math.random() * 0.8,
           1.0 + (state.isPlaning ? 0.55 : 0),
-          state.heading,
         );
       }
     }
@@ -1392,8 +1118,8 @@ export class OceanEnvironment {
       const t = p.age / p.life;
       const s = p.scale * (0.5 + t * 1.7) * (1 - t);
       this._dummy.position.set(p.x, p.y, p.z);
-      this._dummy.rotation.set(0, Math.PI - p.yaw, 0);
-      this._dummy.scale.set(s * 0.55, s * 0.45, s * 3.2);
+      this._dummy.rotation.set(0, 0, 0);
+      this._dummy.scale.set(s * 1.3, s * 0.45, s * 1.3);
       this._dummy.updateMatrix();
       this.wakeInstanced.setMatrixAt(i, this._dummy.matrix);
     }
