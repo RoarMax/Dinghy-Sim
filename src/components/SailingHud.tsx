@@ -10,7 +10,7 @@
 
 import React, { useRef } from 'react';
 import {
-  AiDifficulty,
+  FleetDifficulty,
   AutoTrimConfig,
   BoatState,
   CameraMode,
@@ -68,7 +68,7 @@ const COURSE_MODES: Array<{ id: CourseMode; label: string }> = [
   { id: 'olympic', label: 'Olympic' },
   { id: 'fleet', label: 'Fleet' },
 ];
-const DIFFICULTIES: Array<{ id: AiDifficulty; label: string }> = [
+const DIFFICULTIES: Array<{ id: FleetDifficulty; label: string }> = [
   { id: 'beginner', label: 'Beg' },
   { id: 'intermediate', label: 'Int' },
   { id: 'expert', label: 'Exp' },
@@ -254,7 +254,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
               </span>
             ) : setup.courseMode === 'fleet' ? (
               <span data-testid="hud-fleet-rank" className="font-mono-num font-semibold text-amber-300">
-                POS {state.raceRank}/{state.totalRacers} · {setup.aiDifficulty.toUpperCase()}
+                POS {state.raceRank}/{state.totalRacers} · {setup.fleetDifficulty.toUpperCase()}
               </span>
             ) : (
               <span className={state.telltaleWindward > 0.65 && state.telltaleLeeward > 0.65 ? 'text-emerald-400' : 'text-amber-300'}>
@@ -699,7 +699,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             {setup.courseMode === 'fleet' && (
               <div className="grid grid-cols-3 gap-1.5">
                 {DIFFICULTIES.map((d) => {
-                  const active = setup.aiDifficulty === d.id;
+                  const active = setup.fleetDifficulty === d.id;
                   return (
                     <button
                       key={d.id}
@@ -707,7 +707,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
                       tabIndex={-1}
                       onClick={(e) => {
                         e.currentTarget.blur();
-                        onSetupChange({ ...setup, aiDifficulty: d.id });
+                        onSetupChange({ ...setup, fleetDifficulty: d.id });
                       }}
                       className={`py-1 rounded text-[11px] font-semibold cursor-pointer border ${
                         active
