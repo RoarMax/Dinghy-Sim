@@ -21,10 +21,10 @@
 - **Full Dinghy Controls & Auto-Trim Guide:**
   - Independent **Mainsheet, Boom Vang, Downhaul (Cunningham), Outhaul, and Centreboard**, plus **two-hand Body Trim (IJKL)** for hiking out and shifting weight fore/aft.
   - Optional **Auto-Trim** toggles for Vang, Downhaul, and Outhaul so you can watch recommended trim targets dynamically adjust between beating and running.
-- **Course Modes & AI Fleet:**
+- **Course Modes & Fleet Racing:**
   - **Practice Loop** (endless 3-mark sailing)
   - **Olympic Triangle** (5-leg Windward–Wing–Leeward–Windward–Finish regatta)
-  - **Fleet Race vs 5 Boats** with **Beginner**, **Intermediate**, and **Expert** AI sailors, live standings, and individual hull/sail numbers
+  - **Fleet Race vs 5 Boats** against **Beginner**, **Intermediate**, and **Expert** fleet sailors, live standings, and individual hull/sail numbers
 - **Tactical Compass & Mast Wind Indicators:**
   - Live **Tactical Compass HUD** tracking Heading, TWA, AWA, Opposite Tack target, Header/Lift shift bar relative to mean or custom zeroed reference (`Zero Ref`), and wind-shift sparkline.
   - Masthead fly wind indicator plus lower-mast vane forward of the boom, and wool telltales on the sail.
@@ -115,7 +115,7 @@ single-handed-racing-dinghy-sim/
     │   ├── dinghyTypes.ts      # Shared interfaces & 4.70 / 5.76 / 7.06 m² rig specs
     │   ├── dinghyPhysics.ts    # Aerodynamics, hydrodynamics, wave surf, roll/yaw/pitch
     │   ├── waveField.ts        # Multi-component directional coastal wave sampler
-    │   ├── fleetAi.ts          # Beginner / Intermediate / Expert AI tacking & trim logic
+    │   ├── fleetSailors.ts          # Beginner / Intermediate / Expert fleet tacking & trim logic
     │   ├── tacticalCompass.ts  # Header/lift math, opposite tack angle & wind shift history
     │   ├── dinghyPhysics.test.ts
     │   └── tacticalCompass.test.ts

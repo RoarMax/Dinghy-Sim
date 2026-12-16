@@ -30,7 +30,7 @@ import {
   jumpStartCountdown,
   rightCapsizedBoat,
 } from './sim/dinghyPhysics';
-import { computeFleetStandings, createFleetCompetitors } from './sim/fleetAi';
+import { computeFleetStandings, createFleetCompetitors } from './sim/fleetSailors';
 import { signedAngleDiffDeg } from './sim/tacticalCompass';
 import { DinghySceneController } from './scene/DinghySceneController';
 import { TitleScreen } from './components/TitleScreen';
@@ -49,7 +49,7 @@ const DEFAULT_SETUP: SailorSetup = {
   baseWindDirDeg: 0,
   waveHeightM: 0.7,
   courseMode: 'fleet',
-  aiDifficulty: 'intermediate',
+  fleetDifficulty: 'intermediate',
 };
 
 const CAMERA_ORDER: CameraMode[] = ['chase', 'firstPerson', 'helm', 'tactical', 'orbit', 'safetyRib'];
@@ -239,7 +239,7 @@ export default function App() {
     gybeSnagActiveRef.current = false;
     setGybeSnagActive(false);
     setCountdownScale(1);
-    controllerRef.current?.resetSession();
+    controllerRef.current?.setCountdownScale(1);
     customWindRef.current = null;
     setCustomWindRefDeg(null);
     lastShiftSampleSecRef.current = -99;
