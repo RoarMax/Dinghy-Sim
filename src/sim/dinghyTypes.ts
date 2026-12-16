@@ -7,7 +7,7 @@
  * first so the physics math, 3D models, and React HUD all speak the exact same language!
  */
 
-export type DinghyRigClass = 'RIG470' | 'RIG576' | 'RIG706';
+export type DinghyRigClass = 'RIG470' | 'RIG576' | 'RIG706' | 'RIG810';
 
 export type SailorGender = 'female' | 'male';
 
@@ -123,12 +123,27 @@ export const DINGHY_RIG_SPECS: Record<DinghyRigClass, DinghyRigSpec> = {
     accentHex: '#ef4444',
     description: 'Full 7.06 m² (76.0 sq ft) Olympic-size rig. Tall center of effort rewards hard hiking and active vang-sheeting in gusts.',
   },
+  RIG810: {
+    id: 'RIG810',
+    label: '8.10 m²',
+    shortLabel: '87.2 sq ft',
+    sailAreaM2: 8.1,
+    sailAreaSqFt: 87.2,
+    ceHeightM: 2.92,
+    mastHeightM: 6.45,
+    boomLengthM: 2.98,
+    luffLengthM: 5.88,
+    mastStiffness: 1.12,
+    idealWeightRangeKg: [85, 120],
+    accentHex: '#a855f7',
+    description: 'Rooster 8.1 composite rig: an 8.10 m² (87.2 sq ft) laminate sail on a stiffer, taller spar. Big horsepower upwind for heavy sailors who can hike it flat.',
+  },
 };
 
 export interface SailorSetup {
   rigClass: DinghyRigClass;
   gender: SailorGender;
-  weightKg: number; // 45..105
+  weightKg: number; // 45..175
   heightCm: number; // 150..205
   baseWindKnots: number; // 6..24
   baseWindDirDeg: number; // 0 = North wind (blowing toward South)
