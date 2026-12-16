@@ -62,7 +62,7 @@ interface SailingHudProps {
   onRudderTargetChange: (target: number | null) => void;
 }
 
-const RIG_ORDER: DinghyRigClass[] = ['RIG470', 'RIG576', 'RIG706'];
+const RIG_ORDER: DinghyRigClass[] = ['RIG470', 'RIG576', 'RIG706', 'RIG810'];
 const COURSE_MODES: Array<{ id: CourseMode; label: string }> = [
   { id: 'practice', label: 'Practice' },
   { id: 'olympic', label: 'Olympic' },
@@ -550,7 +550,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             {RIG_ORDER.map((id) => {
               const active = setup.rigClass === id;
               return (
@@ -612,7 +612,7 @@ export const SailingHud: React.FC<SailingHudProps> = ({
               id="live-weight"
               type="range"
               min={45}
-              max={105}
+              max={175}
               value={setup.weightKg}
               onChange={(e) => onSetupChange({ ...setup, weightKg: Number(e.target.value) })}
               className="w-full marine-slider"
