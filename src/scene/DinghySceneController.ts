@@ -23,15 +23,13 @@ import {
 } from '../sim/dinghyTypes';
 import { clearGybeSnag, jumpStartCountdown, rightCapsizedBoat, stepDinghyPhysics } from '../sim/dinghyPhysics';
 import { sampleWaveHeight } from '../sim/waveField';
-import { applyFleetSeparation, computeFleetStandings, stepFleetCompetitor } from '../sim/fleetAi';
+import { computeFleetStandings, stepFleetCompetitor } from '../sim/fleetSailors';
 import { clearDinghyFromHazard } from '../sim/worldObstacles';
 import { DinghyBoatModel } from './dinghyBoatModel';
 import { OceanEnvironment } from './oceanEnvironment';
 import { SailingAudioEngine } from '../audio/sailingAudio';
 
 const SAFETY_DRIVER_IDS: SafetyDriverId[] = ['veteran', 'lady', 'rugged'];
-const FIXED_DT = 1 / 120;
-const MAX_FIXED_STEPS_PER_FRAME = 12;
 
 export interface SceneControllerCallbacks {
   onHudUpdate: (snapshot: BoatState, standings: RaceStanding[]) => void;
@@ -81,7 +79,6 @@ export class DinghySceneController {
   private disposed = false;
   private lastNowMs = 0;
   private elapsedSec = 0;
-  private stepAccumulator = 0;
   private hudThrottleAccum = 0;
   private finishNotified = false;
   private latestStandings: RaceStanding[] = [];
@@ -235,22 +232,6 @@ export class DinghySceneController {
       comp.state.prepFlagUp = state.prepFlagUp;
       comp.state.isOcs = false;
     }
-  }
-
-  /** Clears controller-owned session timers and counters so a replay starts clean. */
-  public resetSession(): void {
-    this.elapsedSec = 0;
-    this.stepAccumulator = 0;
-    this.hudThrottleAccum = 0;
-    this.finishNotified = false;
-    this.latestStandings = [];
-    this.rockGraceTimer = 0;
-    this.ribGraceTimer = 0;
-    this.gybeSnagGraceTimer = 0;
-    this.capsizeCutsceneShown = false;
-    this.countdownScale = 1;
-    this.hitCounts = { rocks: 0, safetyRib: 0, capsize: 0 };
-    this.lastNowMs = performance.now();
   }
 
   public snapCameraToPlay(): void {
@@ -488,7 +469,7 @@ export class DinghySceneController {
     const nowMs = performance.now();
     const rawDt = (nowMs - this.lastNowMs) / 1000;
     this.lastNowMs = nowMs;
-    const frameDt = Math.min(Math.max(rawDt, 0.001), 0.25);
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
     const phase = this.phaseRef.current;
     const state = this.stateRef.current;
@@ -498,70 +479,50 @@ export class DinghySceneController {
     this.audio.setPaused(phase === 'paused' || cutsceneOpen);
 
     if (phase !== 'paused' && !cutsceneOpen) {
+      this.elapsedSec += dt;
+      this.rockGraceTimer = Math.max(0, this.rockGraceTimer - dt);
+      this.ribGraceTimer = Math.max(0, this.ribGraceTimer - dt);
+      this.gybeSnagGraceTimer = Math.max(0, this.gybeSnagGraceTimer - dt);
+
+      const isPrestart = phase === 'playing' && state.racePhase === 'prestart';
+      const subSteps = isPrestart && this.countdownScale === 5 ? 5 : 1;
+      let collision = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
+        enableDynamicWind: true,
+        autoDemoPilot: phase === 'title' || phase === 'finished',
+        worldTimeSec: this.elapsedSec,
+      });
+      if (collision.rule26Signal && phase === 'playing') {
+        this.audio.playRaceHorn(collision.rule26Signal.sound);
+      }
+      if (collision.crossedFinish && phase === 'playing') {
+        this.audio.playRaceHorn('finish');
+      }
+
       const showFleet = setup.courseMode === 'fleet' && phase !== 'title';
       const competitors = this.competitorsRef.current;
-      const isPrestart = phase === 'playing' && state.racePhase === 'prestart';
-      const timeScale = isPrestart && this.countdownScale === 5 ? 5 : 1;
-      this.stepAccumulator = Math.min(
-        this.stepAccumulator + frameDt * timeScale,
-        FIXED_DT * MAX_FIXED_STEPS_PER_FRAME,
-      );
 
-      let collision = {
-        hitRocks: false,
-        hitSafetyRib: false,
-        hitGybeSnag: false,
-        normalX: 0,
-        normalZ: 0,
-        obstacleLabel: null as string | null,
-      };
-      let stepsRun = 0;
-
-      while (this.stepAccumulator >= FIXED_DT && stepsRun < MAX_FIXED_STEPS_PER_FRAME) {
-        this.stepAccumulator -= FIXED_DT;
-        stepsRun++;
-        this.elapsedSec += FIXED_DT;
-        this.rockGraceTimer = Math.max(0, this.rockGraceTimer - FIXED_DT);
-        this.ribGraceTimer = Math.max(0, this.ribGraceTimer - FIXED_DT);
-        this.gybeSnagGraceTimer = Math.max(0, this.gybeSnagGraceTimer - FIXED_DT);
-
-        const stepCol = stepDinghyPhysics(state, setup, this.inputsRef.current, FIXED_DT, {
+      for (let step = 1; step < subSteps; step++) {
+        this.elapsedSec += dt;
+        const extraCol = stepDinghyPhysics(state, setup, this.inputsRef.current, dt, {
           enableDynamicWind: true,
-          autoDemoPilot: phase === 'title' || phase === 'finished',
+          autoDemoPilot: false,
           worldTimeSec: this.elapsedSec,
         });
-        if (stepCol.rule26Signal && phase === 'playing') {
-          this.audio.playRaceHorn(stepCol.rule26Signal.sound);
+        if (extraCol.rule26Signal && phase === 'playing') {
+          this.audio.playRaceHorn(extraCol.rule26Signal.sound);
         }
-        if (stepCol.crossedFinish && phase === 'playing') {
-          this.audio.playRaceHorn('finish');
-        }
-        if (stepCol.hitRocks || stepCol.hitSafetyRib) {
-          collision.hitRocks = collision.hitRocks || stepCol.hitRocks;
-          collision.hitSafetyRib = collision.hitSafetyRib || stepCol.hitSafetyRib;
-          collision.normalX = stepCol.normalX;
-          collision.normalZ = stepCol.normalZ;
-          collision.obstacleLabel = stepCol.obstacleLabel;
-        }
-        collision.hitGybeSnag = collision.hitGybeSnag || stepCol.hitGybeSnag;
-
-        if (showFleet && (phase === 'playing' || phase === 'finished')) {
-          for (const comp of competitors) {
-            stepFleetCompetitor(comp, setup, FIXED_DT, true, this.elapsedSec, {
-              startCountdownSec: state.startCountdownSec,
-              racePhase: state.racePhase,
-              raceElapsedSec: state.raceElapsedSec,
-            });
-          }
-          applyFleetSeparation(competitors, phase === 'playing' ? state : undefined);
-        }
-
-        if (state.racePhase !== 'prestart') {
-          this.countdownScale = 1;
-        }
-        if (stepCol.hitRocks || stepCol.hitSafetyRib || stepCol.hitGybeSnag) {
+        if (extraCol.hitRocks || extraCol.hitSafetyRib || extraCol.hitGybeSnag) {
+          collision = extraCol;
           break;
         }
+        if (state.racePhase !== 'prestart') {
+          this.countdownScale = 1;
+          break;
+        }
+      }
+
+      if (state.racePhase !== 'prestart') {
+        this.countdownScale = 1;
       }
 
       const waveY = sampleWaveHeight(state.x, state.z, this.elapsedSec, setup.waveHeightM);
@@ -575,6 +536,15 @@ export class DinghySceneController {
           continue;
         }
         model.root.visible = true;
+        if (phase === 'playing' || phase === 'finished') {
+          for (let s = 0; s < subSteps; s++) {
+            stepFleetCompetitor(comp, setup, dt, true, this.elapsedSec, {
+              startCountdownSec: state.startCountdownSec,
+              racePhase: state.racePhase,
+              raceElapsedSec: state.raceElapsedSec,
+            });
+          }
+        }
         const aiWaveY = sampleWaveHeight(comp.state.x, comp.state.z, this.elapsedSec, setup.waveHeightM);
         model.update(comp.state, comp.setup, aiWaveY, this.elapsedSec);
       }
@@ -585,7 +555,7 @@ export class DinghySceneController {
         this.latestStandings = [];
       }
 
-      this.oceanEnv.update(state, setup, this.elapsedSec, frameDt);
+      this.oceanEnv.update(state, setup, this.elapsedSec, dt);
 
       if (phase === 'playing') {
         this.audio.update(state.awsKnots, state.speedKnots, state.luffing, state.isPlaning);
@@ -655,11 +625,11 @@ export class DinghySceneController {
       }
     }
 
-    this.updateCamera(state, phase, this.cameraModeRef.current, frameDt);
+    this.updateCamera(state, phase, this.cameraModeRef.current, dt);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
 
-    this.hudThrottleAccum += frameDt;
+    this.hudThrottleAccum += dt;
     if (this.hudThrottleAccum >= 0.1) {
       this.hudThrottleAccum = 0;
       this.callbacks.onHudUpdate(
