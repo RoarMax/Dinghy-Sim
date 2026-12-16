@@ -21,10 +21,12 @@ import {
   createInitialBoatState,
   jumpStartCountdown,
   rightCapsizedBoat,
+  sanitizeBoatState,
   stepDinghyPhysics,
 } from './dinghyPhysics';
 import { sampleWaveHeight, sampleWaveSlope } from './waveField';
 import {
+  applyFleetSeparation,
   computeFleetStandings,
   createFleetCompetitors,
   stepFleetCompetitor,
@@ -610,14 +612,14 @@ test('direct HUD rudderTarget steers smoothly and auto-centers cleanly to 0 on r
 import {
   COMMITTEE_BOAT_SPEC,
   GRANITE_SKERRY_REEFS,
-  MARTELLO_ISLAND_SPEC,
+  SKERRIES_HARBOUR_SPEC,
   PIN_END_RIB_SPEC,
   clearDinghyFromHazard,
   resolveDinghyCollisions,
   sampleSafetyRibKinematics,
 } from './worldObstacles';
 
-test('solid collision stops boat from clipping through Martello Island and Granite Skerry Reef', () => {
+test('solid collision stops boat from clipping through Red Island and Granite Skerry Reef', () => {
   const setup = makeSetup({ baseWindKnots: 14, waveHeightM: 0.05 });
   const state = createInitialBoatState(setup);
 
@@ -641,12 +643,19 @@ test('solid collision stops boat from clipping through Martello Island and Grani
   assert.equal(hitDetected, true, 'Approaching granite skerry reef should register hitRocks collision');
   assert.ok(state.x > reef.x + 6.5, `Boat must stay outside rock radius without clipping inside (got x=${state.x.toFixed(2)})`);
 
-  // Verify Martello Island perimeter blocks inward travel too
+  // Verify Red Island perimeter blocks inward travel too
   const islandState = createInitialBoatState(setup);
-  islandState.x = MARTELLO_ISLAND_SPEC.x;
-  islandState.z = MARTELLO_ISLAND_SPEC.z;
+  const redBluff = SKERRIES_HARBOUR_SPEC.redIslandBluffs[0];
+  islandState.x =
+    SKERRIES_HARBOUR_SPEC.x +
+    redBluff.x * Math.cos(SKERRIES_HARBOUR_SPEC.rotY) +
+    redBluff.z * Math.sin(SKERRIES_HARBOUR_SPEC.rotY);
+  islandState.z =
+    SKERRIES_HARBOUR_SPEC.z -
+    redBluff.x * Math.sin(SKERRIES_HARBOUR_SPEC.rotY) +
+    redBluff.z * Math.cos(SKERRIES_HARBOUR_SPEC.rotY);
   const islandCol = resolveDinghyCollisions(islandState, 0);
-  assert.equal(islandCol.hitRocks, true, 'Boat overlapping Martello Island should register hitRocks');
+  assert.equal(islandCol.hitRocks, true, 'Boat overlapping Red Island should register hitRocks');
 
   clearDinghyFromHazard(islandState, 'rocks', islandCol.normalX, islandCol.normalZ);
   assert.equal(islandState.vx, 0);
@@ -836,3 +845,70 @@ test('solid collision stops boat from clipping through Committee Boat and Pin-En
 
 
 
+
+
+test('non-finite boat state is sanitized and never propagates through physics', () => {
+  const setup = makeSetup({ baseWindKnots: 14, waveHeightM: 0.9 });
+  const state = createInitialBoatState(setup);
+  const inputs = createEmptyInputs();
+  state.vx = Number.NaN;
+  state.x = Number.POSITIVE_INFINITY;
+  state.controls.mainsheet = Number.NaN;
+
+  assert.equal(sanitizeBoatState(state), false);
+  for (let i = 0; i < 120; i++) {
+    stepDinghyPhysics(state, setup, inputs, 1 / 120, { enableDynamicWind: false });
+  }
+
+  const numericKeys = [
+    'x', 'z', 'vx', 'vz', 'heading', 'yawRate', 'heelAngle', 'speedKnots',
+    'forwardSpeedMs', 'vmgKnots', 'twaDeg', 'awaDeg', 'awsKnots', 'trueWindKnots',
+  ] as const;
+  for (const key of numericKeys) {
+    assert.ok(Number.isFinite(state[key]), `${key} should stay finite`);
+  }
+  assert.ok(Number.isFinite(state.controls.mainsheet));
+  assert.ok(Number.isFinite(state.body.lateral));
+});
+
+test('fleet separation pushes AI hulls apart and never leaves them overlapping', () => {
+  const setup = makeSetup({ courseMode: 'fleet' });
+  const fleet = createFleetCompetitors(setup);
+  fleet[0].state.x = 0;
+  fleet[0].state.z = 0;
+  fleet[1].state.x = 0.4;
+  fleet[1].state.z = 0.2;
+  for (const comp of fleet.slice(2)) {
+    comp.state.x = 80;
+    comp.state.z = 80;
+  }
+
+  for (let i = 0; i < 30; i++) applyFleetSeparation(fleet);
+
+  const dist = Math.hypot(fleet[1].state.x - fleet[0].state.x, fleet[1].state.z - fleet[0].state.z);
+  assert.ok(dist >= 4.3, `expected separated hulls, got ${dist.toFixed(2)} m`);
+  assert.ok(Number.isFinite(fleet[0].state.x) && Number.isFinite(fleet[1].state.z));
+});
+
+test('fleet AI escapes irons when stalled head to wind', () => {
+  const setup = makeSetup({ courseMode: 'fleet', baseWindKnots: 12, aiDifficulty: 'expert' });
+  const fleet = createFleetCompetitors(setup);
+  const comp = fleet[0];
+  jumpStartCountdown(comp.state, 0);
+  comp.state.heading = 0;
+  comp.state.x = 0;
+  comp.state.z = 60;
+  comp.state.speedKnots = 0.1;
+  comp.state.vx = 0;
+  comp.state.vz = 0;
+  const startHeading = comp.state.heading;
+
+  for (let i = 0; i < 480; i++) {
+    stepFleetCompetitor(comp, setup, 1 / 120, false);
+  }
+
+  const headingMoved = Math.abs(
+    Math.atan2(Math.sin(comp.state.heading - startHeading), Math.cos(comp.state.heading - startHeading)),
+  );
+  assert.ok(headingMoved > 0.35, `expected AI to bear away out of irons, moved ${headingMoved.toFixed(2)} rad`);
+});
