@@ -128,27 +128,24 @@ export class SailingAudioEngine {
   public update(awsKnots: number, boatSpeedKnots: number, luffing: number, isPlaning: boolean): void {
     if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const safeAws = Number.isFinite(awsKnots) ? Math.max(0, awsKnots) : 0;
-    const safeSpeed = Number.isFinite(boatSpeedKnots) ? Math.max(0, boatSpeedKnots) : 0;
-    const safeLuff = Number.isFinite(luffing) ? Math.max(0, Math.min(1, luffing)) : 0;
 
     if (this.windGain && this.windFilter) {
-      const windNorm = Math.min(1, safeAws / 26);
+      const windNorm = Math.min(1, awsKnots / 26);
       this.windGain.gain.setTargetAtTime(0.03 + windNorm * 0.24, now, 0.1);
       this.windFilter.frequency.setTargetAtTime(260 + windNorm * 720, now, 0.1);
     }
 
     if (this.waterGain && this.waterFilter) {
-      const speedNorm = Math.min(1, safeSpeed / 13);
+      const speedNorm = Math.min(1, boatSpeedKnots / 13);
       const planeBoost = isPlaning ? 0.12 : 0;
       this.waterGain.gain.setTargetAtTime(0.02 + speedNorm * 0.22 + planeBoost, now, 0.1);
       this.waterFilter.frequency.setTargetAtTime(320 + speedNorm * 1400 + (isPlaning ? 650 : 0), now, 0.1);
     }
 
     if (this.luffGain && this.luffLfo) {
-      const luffVol = safeLuff > 0.1 ? Math.min(0.26, safeLuff * 0.24 * Math.min(1.2, safeAws / 12)) : 0;
+      const luffVol = luffing > 0.1 ? Math.min(0.26, luffing * 0.24 * Math.min(1.2, awsKnots / 12)) : 0;
       this.luffGain.gain.setTargetAtTime(luffVol, now, 0.06);
-      this.luffLfo.frequency.setTargetAtTime(7 + safeAws * 0.28, now, 0.1);
+      this.luffLfo.frequency.setTargetAtTime(7 + awsKnots * 0.28, now, 0.1);
     }
   }
 

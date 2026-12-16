@@ -57,7 +57,7 @@ export const RaceFinishModal: React.FC<RaceFinishModalProps> = ({
             </h2>
             <p className="text-xs text-sky-300/90 mt-1.5">
               Olympic Triangle · {rigSpec.label} ({rigSpec.shortLabel}) · {setup.waveHeightM.toFixed(2)}m Chop
-              {isFleet ? ` · ${setup.aiDifficulty} Fleet` : ''}
+              {isFleet ? ` · ${setup.fleetDifficulty} Fleet` : ''}
             </p>
           </div>
           <div className="text-right">
