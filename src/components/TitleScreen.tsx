@@ -25,7 +25,7 @@ interface TitleScreenProps {
   onLaunch: () => void;
 }
 
-const RIG_ORDER: DinghyRigClass[] = ['RIG470', 'RIG576', 'RIG706'];
+const RIG_ORDER: DinghyRigClass[] = ['RIG470', 'RIG576', 'RIG706', 'RIG810'];
 
 const COURSE_OPTIONS: Array<{ id: CourseMode; label: string; sub: string }> = [
   { id: 'practice', label: 'Practice', sub: 'Open loop' },
@@ -163,7 +163,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
               {activeRig.sailAreaM2.toFixed(2)} m² ({activeRig.sailAreaSqFt.toFixed(1)} sq ft) · Mast {activeRig.mastHeightM.toFixed(2)}m
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {RIG_ORDER.map((rigId) => {
               const spec = DINGHY_RIG_SPECS[rigId];
               const selected = setup.rigClass === rigId;
@@ -248,7 +248,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
               id="setup-weight"
               type="range"
               min={45}
-              max={105}
+              max={175}
               step={1}
               value={setup.weightKg}
               onChange={(e) => onSetupChange({ ...setup, weightKg: Number(e.target.value) })}
