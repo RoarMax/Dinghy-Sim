@@ -5,7 +5,7 @@
  * First coding project note:
  * I kept the start overlay pinned to the left third over a calm dark gradient scrim so
  * you can watch the 3D dinghy sailing live across the sunlit bay on the right before launching!
- * Also includes the official trademark disclaimer and exact sail area options (4.70 / 5.76 / 7.06 m²).
+ * Also includes the unofficial-project disclaimer and exact sail area options (4.70 / 5.76 / 7.06 m²).
  */
 
 import React from 'react';
@@ -344,12 +344,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ setup, onSetupChange, 
           </button>
         </div>
 
-        {/* Legal Trademark & Unofficial Project Disclaimer */}
+        {/* Unofficial Project Disclaimer */}
         <p
-          data-testid="trademark-disclaimer"
+          data-testid="project-disclaimer"
           className="text-[10px] leading-[1.35] text-slate-300/85 bg-[#071320]/85 border border-slate-700/60 rounded-lg px-3 py-2"
         >
-          This is a physics-based simulator for a 4.2-meter single-handed Olympic racing dinghy, inspired by ILCA 4/6/7 / Laser class racing. The International Laser Class Association (ILCA) is the sole legal owner of the ILCA trademark for sailing events, boats, sails, equipment, and merchandise. According to ILCA Bylaws, ILCA holds ownership of the trademark and registers and enforces it worldwide through its Executive Secretary and World Council. This is an unofficial, non-commercial fan project and is not affiliated with, endorsed by, or sponsored by the International Laser Class Association (ILCA).
+          This is a physics-based simulator for a 4.2-meter single-handed racing dinghy. It is an original, unofficial, non-commercial project and is not affiliated with, endorsed by, or sponsored by any boat builder or sailing class association.
         </p>
       </div>
 

@@ -1,6 +1,8 @@
 {
-  "name": "ILCA Helm — 3D Dinghy Sailing Simulator",
-  "description": "Standalone 3D Three.js ILCA 4, 6, and 7 dinghy sailing simulator with sailor weight and height physics, IJKL body hiking trim, and live mainsheet, vang, downhaul, outhaul, and centreboard controls.",
+  "name": "Dinghy Helm \u2014 3D Dinghy Sailing Simulator",
+  "description": "Standalone 3D Three.js single-handed racing dinghy simulator with three sail-area rigs, sailor weight and height physics, IJKL body hiking trim, and live mainsheet, vang, downhaul, outhaul, and centreboard controls.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

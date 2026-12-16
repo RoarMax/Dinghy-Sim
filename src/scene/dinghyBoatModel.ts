@@ -660,7 +660,7 @@ export class DinghyBoatModel {
     );
     this.positionLineBetween(this.vangLineMesh, this._vStart, this._vEnd);
 
-    // Authentic 2:1 ILCA mainsheet & aft-deck transom traveller triangle:
+    // Authentic 2:1 mainsheet & aft-deck transom traveller triangle:
     // 1) Cockpit ratchet <-> sailor hand
     // 2) Cockpit ratchet -> centre boom block
     // 3) Centre boom block -> aft boom block (forward sheave)

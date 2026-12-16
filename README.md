@@ -13,7 +13,7 @@
 
 - **Three Sail Sizes (Real Rig Areas):**
   - **4.70 m² (50.6 sq ft)** — lighter rig for smaller sailors or heavy breeze
-  - **5.76 m² (62.0 sq ft)** — mid-size radial-style Olympic rig
+  - **5.76 m² (62.0 sq ft)** — mid-size Olympic rig
   - **7.06 m² (76.0 sq ft)** — full-power rig for Masters & heavy-air hiking
 - **Sailor & Sea-State Tuning:**
   - **Sailor Weight (45–110 kg)** & **Sailor Height (150–205 cm)** directly affect hiking lever arm, righting moment ($N\cdot m$), hull displacement, and planing threshold.
@@ -139,6 +139,6 @@ single-handed-racing-dinghy-sim/
 
 ---
 
-## Legal Disclaimer
+## Disclaimer
 
-This is a physics-based simulator for a 4.2-meter single-handed Olympic racing dinghy, inspired by ILCA 4/6/7 / Laser class racing. The International Laser Class Association (ILCA) is the sole legal owner of the ILCA trademark for sailing events, boats, sails, equipment, and merchandise. According to ILCA Bylaws, ILCA holds ownership of the trademark and registers and enforces it worldwide through its Executive Secretary and World Council. This is an unofficial, non-commercial fan project and is not affiliated with, endorsed by, or sponsored by the International Laser Class Association (ILCA).
+This is a physics-based simulator for a 4.2-meter single-handed racing dinghy. It is an original, unofficial, non-commercial project and is not affiliated with, endorsed by, or sponsored by any boat builder or sailing class association.
