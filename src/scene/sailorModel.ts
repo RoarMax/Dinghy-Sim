@@ -31,6 +31,7 @@ export class SailorModel {
   private readonly headGroup: THREE.Group;
   private readonly maleHairGroup: THREE.Group;
   private readonly femaleHairGroup: THREE.Group;
+  private readonly veteranBeardGroup: THREE.Group;
   private readonly ponytailPivot: THREE.Group;
   private readonly eyeAnchor: THREE.Object3D;
 
@@ -116,6 +117,16 @@ export class SailorModel {
       roughness: 0.88,
       metalness: 0.02,
     });
+    const hairGreyMat = new THREE.MeshStandardMaterial({
+      color: 0xb4bcc4,
+      roughness: 0.95,
+      metalness: 0.02,
+    });
+    const hairGreyDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x8e979f,
+      roughness: 0.95,
+      metalness: 0.02,
+    });
     const eyeMat = new THREE.MeshStandardMaterial({
       color: 0x231b16,
       roughness: 0.25,
@@ -138,6 +149,8 @@ export class SailorModel {
       skinMat,
       hairDarkMat,
       hairWarmMat,
+      hairGreyMat,
+      hairGreyDarkMat,
       eyeMat,
       mouthMat,
     );
@@ -385,6 +398,39 @@ export class SailorModel {
       curl.castShadow = true;
       this.maleHairGroup.add(curl);
     }
+
+    // Veteran look (male + 8.10 m² composite rig): bald head with a short grey beard
+    this.veteranBeardGroup = new THREE.Group();
+    this.headGroup.add(this.veteranBeardGroup);
+
+    const beardChinGeo = new THREE.SphereGeometry(0.058, 14, 10);
+    beardChinGeo.scale(1.02, 0.72, 0.76);
+    const beardChin = new THREE.Mesh(beardChinGeo, hairGreyMat);
+    beardChin.position.set(0, 0.028, -0.034);
+    beardChin.castShadow = true;
+    this.veteranBeardGroup.add(beardChin);
+
+    const beardJawGeo = new THREE.CapsuleGeometry(0.017, 0.062, 4, 8);
+    for (const sgn of [-1, 1]) {
+      const jawSide = new THREE.Mesh(beardJawGeo, hairGreyMat);
+      jawSide.position.set(sgn * 0.056, 0.046, -0.03);
+      jawSide.rotation.set(0.22, 0, sgn * 0.42);
+      jawSide.scale.set(0.9, 1.0, 0.85);
+      this.veteranBeardGroup.add(jawSide);
+      const cheekStubble = new THREE.Mesh(beardJawGeo, hairGreyDarkMat);
+      cheekStubble.position.set(sgn * 0.07, 0.082, -0.02);
+      cheekStubble.rotation.set(0.1, 0, sgn * 0.12);
+      cheekStubble.scale.set(0.72, 0.85, 0.7);
+      this.veteranBeardGroup.add(cheekStubble);
+    }
+
+    const moustacheGeo = new THREE.CapsuleGeometry(0.0085, 0.026, 4, 6);
+    moustacheGeo.rotateZ(Math.PI / 2);
+    const moustache = new THREE.Mesh(moustacheGeo, hairGreyMat);
+    moustache.position.set(0, 0.066, -0.088);
+    this.veteranBeardGroup.add(moustache);
+
+    this.veteranBeardGroup.visible = false;
 
     // Female Hair Group: sleek athletic pulled-back hair + flowing ponytail + crisp white sun visor
     this.femaleHairGroup = new THREE.Group();
@@ -659,8 +705,10 @@ export class SailorModel {
 
   public update(state: BoatState, setup: SailorSetup): void {
     const isFemale = (setup.gender ?? 'female') === 'female';
-    this.maleHairGroup.visible = !isFemale;
+    const isVeteran = !isFemale && setup.rigClass === 'RIG810';
+    this.maleHairGroup.visible = !isFemale && !isVeteran;
     this.femaleHairGroup.visible = isFemale;
+    this.veteranBeardGroup.visible = isVeteran;
     if (isFemale) {
       const windSway = Math.sin(state.sessionTimeSec * 4.2) * 0.06;
       const leewardStream = clamp(-(state.awaDeg * Math.PI) / 180 * 0.22, -0.35, 0.35);
